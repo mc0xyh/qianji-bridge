@@ -28,24 +28,31 @@ import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.ui.Screen
 import com.mc0xy.qianjibridge.ui.components.ModelIcon
 import com.mc0xy.qianjibridge.ui.components.ProviderIcon
+import com.mc0xy.qianjibridge.ui.components.SectionTitle
 import com.mc0xy.qianjibridge.ui.components.SettingsEditDialog
+import com.mc0xy.qianjibridge.ui.components.TwoFieldEditDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** 底部弹层类型 */
+private enum class PickerSheet { None, Provider, Model }
+
 @Composable
 fun SettingsPage(
     topPadding: Dp,
     scrollBehavior: ScrollBehavior,
+    backdrop: Backdrop?,
     onNavigate: (Screen) -> Unit,
+    onManualEdit: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -54,11 +61,15 @@ fun SettingsPage(
     var testing by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var clearArmed by remember { mutableStateOf(false) }
-
-    // 对话框编辑状态：null 表示关闭
     var editingField by remember { mutableStateOf<String?>(null) }
+    var activeSheet by remember { mutableStateOf<PickerSheet>(PickerSheet.None) }
+    var showCustomProviderDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { settings = SettingsStore.load(context) }
+    // 弹层关闭后刷新设置状态
+    LaunchedEffect(activeSheet) {
+        if (activeSheet == PickerSheet.None) settings = SettingsStore.load(context)
+    }
 
     val s = settings
     if (s == null) {
@@ -70,13 +81,6 @@ fun SettingsPage(
         scope.launch { settings = SettingsStore.load(context) }
     }
 
-    val missing = buildList {
-        if (s.baseUrl.isBlank()) add("API 地址")
-        if (s.apiKey.isBlank()) add("API Key")
-        if (s.model.isBlank()) add("模型")
-    }
-
-    // 通用：编辑对话框保存回调
     fun commit(field: String, value: String) {
         scope.launch {
             when (field) {
@@ -85,9 +89,16 @@ fun SettingsPage(
                 "book" -> SettingsStore.setDefaultBook(context, value)
                 "account" -> SettingsStore.setDefaultAccount(context, value)
                 "tags" -> SettingsStore.setDefaultTags(context, value)
+                "prompt" -> SettingsStore.setCustomPrompt(context, value)
             }
             reload()
         }
+    }
+
+    val missing = buildList {
+        if (s.baseUrl.isBlank()) add("API 地址")
+        if (s.apiKey.isBlank()) add("API Key")
+        if (s.model.isBlank()) add("模型")
     }
 
     LazyColumn(
@@ -100,7 +111,7 @@ fun SettingsPage(
             top = topPadding + 8.dp, bottom = 24.dp,
         ),
     ) {
-        item(key = "aiTitle") { SmallTitle(text = "AI 服务", modifier = Modifier.animateItem()) }
+        item(key = "aiTitle") { SectionTitle(text = "AI 服务", modifier = Modifier.animateItem()) }
         item(key = "aiCard") {
             Card(modifier = Modifier.animateItem()) {
                 ArrowPreference(
@@ -111,12 +122,12 @@ fun SettingsPage(
                             ProviderIcon(providerId = s.providerId, name = s.providerName, size = 28.dp)
                         }
                     },
-                    onClick = { onNavigate(Screen.Providers) },
+                    onClick = { activeSheet = PickerSheet.Provider },
                 )
                 ArrowPreference(
                     title = "模型",
                     summary = s.model.ifBlank { "请先选择服务商并填写 API 地址" },
-                    onClick = { onNavigate(Screen.Models) },
+                    onClick = { activeSheet = PickerSheet.Model },
                     enabled = s.providerId.isNotBlank() && s.baseUrl.isNotBlank(),
                     startAction = {
                         if (s.model.isNotBlank()) {
@@ -169,7 +180,7 @@ fun SettingsPage(
             }
         }
 
-        item(key = "defaultTitle") { SmallTitle(text = "记账默认", modifier = Modifier.animateItem()) }
+        item(key = "defaultTitle") { SectionTitle(text = "记账默认", modifier = Modifier.animateItem()) }
         item(key = "defaultCard") {
             Card(modifier = Modifier.animateItem()) {
                 ArrowPreference(
@@ -202,18 +213,23 @@ fun SettingsPage(
             }
         }
 
-        item(key = "mappingTitle") { SmallTitle(text = "映射", modifier = Modifier.animateItem()) }
+        item(key = "mappingTitle") { SectionTitle(text = "识别约束", modifier = Modifier.animateItem()) }
         item(key = "mappingCard") {
             Card(modifier = Modifier.animateItem()) {
                 ArrowPreference(
-                    title = "管理分类映射",
-                    summary = "${s.mappings.size} 条 · AI 分类名 → 钱迹分类名",
+                    title = "管理分类",
+                    summary = "${s.customCategories.size} 个 · 注入 AI 提示词并优先匹配",
                     onClick = { onNavigate(Screen.Mapping) },
                 )
                 ArrowPreference(
-                    title = "管理账户映射",
-                    summary = "${s.accountMappings.size} 条 · AI 账户名 → 钱迹资产名",
+                    title = "管理账户",
+                    summary = "${s.customAccounts.size} 个 · 注入 AI 提示词并优先匹配",
                     onClick = { onNavigate(Screen.Accounts) },
+                )
+                ArrowPreference(
+                    title = "自定义 System Prompt",
+                    summary = s.customPrompt.ifBlank { "未设置（使用内置提示词）" },
+                    onClick = { editingField = "prompt" },
                 )
                 SwitchPreference(
                     checked = s.visionOnly,
@@ -224,7 +240,7 @@ fun SettingsPage(
             }
         }
 
-        item(key = "otherTitle") { SmallTitle(text = "其他", modifier = Modifier.animateItem()) }
+        item(key = "otherTitle") { SectionTitle(text = "其他", modifier = Modifier.animateItem()) }
         item(key = "otherCard") {
             Card(modifier = Modifier.animateItem()) {
                 ArrowPreference(
@@ -250,7 +266,7 @@ fun SettingsPage(
                 ArrowPreference(
                     title = "手动记账测试",
                     summary = "不走 AI，直接编辑账单发到钱迹",
-                    onClick = { onNavigate(Screen.Edit(null)) },
+                    onClick = onManualEdit,
                 )
                 ArrowPreference(
                     title = if (clearArmed) "再点一次确认清空" else "清空历史记录",
@@ -265,20 +281,31 @@ fun SettingsPage(
                 )
             }
         }
-
-        item(key = "footer") {
-            Text(
-                text = "钱迹桥 v1.0.0 · 数据源 models.dev · 图标 lobehub",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-            )
-        }
     }
 
-    // 编辑对话框（草稿制，取消不落库）
+    // —— 弹层与对话框（必须位于 Scaffold 内容树内，MiuixPopupHost 才能挂载）——
+    ProviderSheet(
+        show = activeSheet == PickerSheet.Provider,
+        backdrop = backdrop,
+        onDismiss = { activeSheet = PickerSheet.None },
+        onPicked = { activeSheet = PickerSheet.Model },
+        onAddCustom = { showCustomProviderDialog = true },
+    )
+    ModelSheet(
+        show = activeSheet == PickerSheet.Model,
+        backdrop = backdrop,
+        providerId = s.providerId,
+        baseUrl = s.baseUrl,
+        apiKey = s.apiKey,
+        visionOnly = s.visionOnly,
+        currentModel = s.model,
+        onDismiss = { activeSheet = PickerSheet.None },
+        onModelChosen = { id ->
+            scope.launch { SettingsStore.setModel(context, id) }
+            activeSheet = PickerSheet.None
+        },
+    )
+
     SettingsEditDialog(
         title = "API 地址",
         initial = s.baseUrl,
@@ -314,5 +341,31 @@ fun SettingsPage(
         show = editingField == "tags",
         onDismiss = { editingField = null },
         onConfirm = { commit("tags", it) },
+    )
+    SettingsEditDialog(
+        title = "自定义 System Prompt",
+        initial = s.customPrompt,
+        show = editingField == "prompt",
+        onDismiss = { editingField = null },
+        onConfirm = { commit("prompt", it) },
+        singleLine = false,
+    )
+    TwoFieldEditDialog(
+        title = "自定义服务商",
+        label1 = "名称（如：我的中转站）",
+        initial1 = "",
+        label2 = "API 地址（如：https://api.example.com/v1）",
+        initial2 = "",
+        show = showCustomProviderDialog,
+        onDismiss = { showCustomProviderDialog = false },
+        onConfirm = { name, baseUrl ->
+            if (name.isNotBlank() && baseUrl.isNotBlank()) {
+                scope.launch {
+                    SettingsStore.setProvider(context, "custom", name, baseUrl)
+                    settings = SettingsStore.load(context)
+                }
+                activeSheet = PickerSheet.Model
+            }
+        },
     )
 }

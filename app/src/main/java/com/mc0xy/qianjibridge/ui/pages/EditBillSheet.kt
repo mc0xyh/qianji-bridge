@@ -3,14 +3,14 @@ package com.mc0xy.qianjibridge.ui.pages
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mc0xy.qianjibridge.data.HistoryRecord
@@ -36,32 +35,43 @@ import com.mc0xy.qianjibridge.data.RecordStatus
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.qianji.Bill
 import com.mc0xy.qianjibridge.qianji.QianjiDeeplink
-import com.mc0xy.qianjibridge.ui.components.BackButton
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.util.UUID
+
+private fun TextFieldState.initWith(text: String) {
+    edit { replace(0, length, text) }
+}
 
 /**
- * 账单编辑页：recordId 为空表示新建（手动测试），否则编辑历史记录并重新发送。
+ * 编辑账单 GlassBottomSheet。
+ * @param recordId null=新建；非空=编辑对应历史记录
  */
 @Composable
-fun EditBillPage(recordId: String?, onBack: () -> Unit) {
+fun EditBillSheet(
+    show: Boolean,
+    recordId: String?,
+    backdrop: Backdrop?,
+    onDismiss: () -> Unit,
+    onSent: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var loaded by remember { mutableStateOf(false) }
-    var record by remember { mutableStateOf<HistoryRecord?>(null) }
     var typeIndex by remember { mutableIntStateOf(0) }
     var errorText by remember { mutableStateOf("") }
     var showQianjiResult by remember { mutableStateOf(true) }
+    var existingRecord by remember { mutableStateOf<HistoryRecord?>(null) }
 
     val moneyState = rememberTextFieldState()
     val timeState = rememberTextFieldState()
@@ -73,54 +83,49 @@ fun EditBillPage(recordId: String?, onBack: () -> Unit) {
     val feeState = rememberTextFieldState()
     val tagsState = rememberTextFieldState()
 
-    LaunchedEffect(recordId) {
+    LaunchedEffect(show, recordId) {
+        if (!show) return@LaunchedEffect
         val settings = SettingsStore.load(context)
         showQianjiResult = settings.showQianjiResult
-        val rec = recordId?.let { HistoryStore.get(context, it) }
-        record = rec
+        val rec = recordId?.takeIf { it.isNotEmpty() }?.let { HistoryStore.get(context, it) }
+        existingRecord = rec
         val bill = rec?.bill ?: Bill()
         typeIndex = Bill.TAB_TYPES.indexOf(bill.type).coerceAtLeast(0)
         moneyState.initWith(bill.money)
         timeState.initWith(bill.time.orEmpty())
         remarkState.initWith(bill.remark.orEmpty())
         cateState.initWith(bill.catename.orEmpty())
-        bookState.initWith(bill.bookname.orEmpty())
-        accountState.initWith(bill.accountname.orEmpty())
+        bookState.initWith(bill.bookname ?: settings.defaultBook)
+        accountState.initWith(bill.accountname ?: settings.defaultAccount)
         account2State.initWith(bill.accountname2.orEmpty())
         feeState.initWith(bill.fee.orEmpty())
         tagsState.initWith(bill.tags.joinToString(","))
-        if (rec == null && bill.money.isEmpty() && bill.catename == null) {
-            // 手动新建：预填默认值
-            bookState.initWith(settings.defaultBook)
-            accountState.initWith(settings.defaultAccount)
-        }
+        errorText = ""
         loaded = true
     }
 
-    if (!loaded) {
-        Column(Modifier.fillMaxSize()) {}
-        return
-    }
+    GlassBottomSheet(
+        show = show,
+        backdrop = backdrop,
+        title = if (recordId?.isNotEmpty() == true) "编辑账单" else "手动记账",
+        onDismissRequest = onDismiss,
+    ) { innerPadding ->
+        if (!loaded) return@GlassBottomSheet
+        val currentType = Bill.TAB_TYPES[typeIndex]
 
-    val currentType = Bill.TAB_TYPES[typeIndex]
-
-    Scaffold(topBar = {
-        SmallTopAppBar(
-            title = if (recordId == null) "手动记账" else "编辑账单",
-            navigationIcon = { BackButton(onBack) },
-        )
-    }) { padding ->
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
                 .imePadding(),
             contentPadding = PaddingValues(
                 start = 12.dp, end = 12.dp,
-                top = padding.calculateTopPadding() + 8.dp, bottom = 32.dp,
+                top = innerPadding.calculateTopPadding() + 4.dp,
+                bottom = innerPadding.calculateBottomPadding() + 16.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
+            item(key = "amount") {
                 Card(insideMargin = PaddingValues(16.dp)) {
                     TextField(
                         state = moneyState,
@@ -140,8 +145,8 @@ fun EditBillPage(recordId: String?, onBack: () -> Unit) {
                 }
             }
 
-            item { SmallTitle(text = "明细") }
-            item {
+            item(key = "detailTitle") { SmallTitle(text = "明细", insideMargin = PaddingValues(4.dp, 8.dp)) }
+            item(key = "detailCard") {
                 Card {
                     Field(state = timeState, label = "时间（yyyy-MM-dd HH:mm:ss，可空=当前时间）")
                     Field(state = remarkState, label = "备注")
@@ -151,8 +156,8 @@ fun EditBillPage(recordId: String?, onBack: () -> Unit) {
             }
 
             if (Bill.needsSecondAccount(currentType)) {
-                item { SmallTitle(text = "转账信息") }
-                item {
+                item(key = "transferTitle") { SmallTitle(text = "转账信息", insideMargin = PaddingValues(4.dp, 8.dp)) }
+                item(key = "transferCard") {
                     Card {
                         Field(state = accountState, label = "转出账户")
                         Field(state = account2State, label = "转入账户")
@@ -160,22 +165,21 @@ fun EditBillPage(recordId: String?, onBack: () -> Unit) {
                     }
                 }
             } else {
-                item {
+                item(key = "accountCard") {
                     Card {
                         Field(state = accountState, label = "资产账户（如：微信，可空）")
                     }
                 }
             }
 
-            item { SmallTitle(text = "标签") }
-            item {
+            item(key = "tagsCard") {
                 Card {
                     Field(state = tagsState, label = "标签，逗号分隔（需已存在于钱迹）")
                 }
             }
 
             if (errorText.isNotEmpty()) {
-                item {
+                item(key = "error") {
                     Text(
                         text = errorText,
                         style = MiuixTheme.textStyles.footnote1,
@@ -185,7 +189,7 @@ fun EditBillPage(recordId: String?, onBack: () -> Unit) {
                 }
             }
 
-            item {
+            item(key = "submit") {
                 Column {
                     Button(
                         onClick = {
@@ -208,9 +212,9 @@ fun EditBillPage(recordId: String?, onBack: () -> Unit) {
                                 errorText = ""
                                 val deeplink = QianjiDeeplink.build(bill, showQianjiResult)
                                 scope.launch {
-                                    val rec = record
+                                    val rec = existingRecord
                                     val newRecord = HistoryRecord(
-                                        id = rec?.id ?: java.util.UUID.randomUUID().toString(),
+                                        id = rec?.id ?: UUID.randomUUID().toString(),
                                         createdAt = rec?.createdAt ?: System.currentTimeMillis(),
                                         thumbPath = rec?.thumbPath,
                                         bill = bill,
@@ -220,7 +224,7 @@ fun EditBillPage(recordId: String?, onBack: () -> Unit) {
                                     )
                                     if (rec == null) HistoryStore.add(context, newRecord) else HistoryStore.update(context, newRecord)
                                     QianjiDeeplink.send(context, deeplink)
-                                    onBack()
+                                    onSent()
                                 }
                             }
                         },
@@ -268,9 +272,4 @@ private fun Field(
             .fillMaxWidth()
             .padding(vertical = 4.dp),
     )
-}
-
-/** 用指定文本整体替换输入框内容 */
-private fun TextFieldState.initWith(text: String) {
-    edit { replace(0, length, text) }
 }

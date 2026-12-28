@@ -56,8 +56,30 @@ object AiClient {
         6. tags 为空数组或合理的标签建议。
     """.trimIndent()
 
+    /** 组装 system prompt：用户自定义优先，否则内置默认；并注入可选分类/账户清单约束 */
+    fun buildSystemPrompt(settings: com.mc0xy.qianjibridge.data.AppSettings): String {
+        val base = settings.customPrompt.trim().ifEmpty { PROMPT }
+        val extra = buildString {
+            if (settings.customCategories.isNotEmpty()) {
+                append("\n6. catename 必须从以下钱迹分类中选择（原样输出其中一个）：")
+                append(settings.customCategories.joinToString("、"))
+            }
+            if (settings.customAccounts.isNotEmpty()) {
+                append("\n7. accountname 必须从以下钱迹资产中选择（原样输出其中一个）：")
+                append(settings.customAccounts.joinToString("、"))
+            }
+        }
+        return base + extra
+    }
+
     /** 调用 OpenAI 兼容接口做图片识别，返回 Bill */
-    suspend fun analyzeBill(baseUrl: String, apiKey: String, model: String, imageBase64: String): Result<Bill> =
+    suspend fun analyzeBill(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        imageBase64: String,
+        systemPrompt: String? = null,
+    ): Result<Bill> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val payload = buildJsonObject {
@@ -65,11 +87,15 @@ object AiClient {
                     put("temperature", 0.1)
                     put("messages", buildJsonArray {
                         add(buildJsonObject {
+                            put("role", "system")
+                            put("content", systemPrompt?.takeIf { it.isNotBlank() } ?: PROMPT)
+                        })
+                        add(buildJsonObject {
                             put("role", "user")
                             put("content", buildJsonArray {
                                 add(buildJsonObject {
                                     put("type", "text")
-                                    put("text", PROMPT)
+                                    put("text", "请分析这张图片并输出账单 JSON。")
                                 })
                                 add(buildJsonObject {
                                     put("type", "image_url")
@@ -198,25 +224,23 @@ object AiClient {
 }
 
 /**
- * 应用用户设置：分类映射、账户映射、默认账本/资产/标签。
- * AI 给出的 catename/accountname 先做本地映射，命中后替换为钱迹真实名称。
+ * 应用用户设置：清单匹配 + 默认账本/资产/标签。
+ * AI 输出的 catename/accountname 与用户维护的钱迹真实清单做匹配（原样优先，其次包含匹配）。
  */
 fun finalizeBill(raw: Bill, settings: AppSettings): Bill {
-    val mappedCate = raw.catename?.let { c ->
-        settings.mappings.firstOrNull { m ->
-            m.from == c || c.contains(m.from, ignoreCase = true) || m.from.contains(c, ignoreCase = true)
-        }?.to
+    fun match(list: List<String>, value: String?): String? {
+        val v = value?.trim().orEmpty()
+        if (v.isEmpty() || list.isEmpty()) return null
+        return list.firstOrNull { it == v }
+            ?: list.firstOrNull { v.contains(it, ignoreCase = true) || it.contains(v, ignoreCase = true) }
     }
-    val mappedAccount = raw.accountname?.let { a ->
-        settings.accountMappings.firstOrNull { m ->
-            m.from == a || a.contains(m.from, ignoreCase = true) || m.from.contains(a, ignoreCase = true)
-        }?.to
-    }
+    val matchedCate = match(settings.customCategories, raw.catename)
+    val matchedAccount = match(settings.customAccounts, raw.accountname)
     val defaultTags = settings.defaultTags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
     return raw.copy(
-        catename = mappedCate ?: raw.catename,
+        catename = matchedCate ?: raw.catename,
         bookname = raw.bookname ?: settings.defaultBook.takeIf { it.isNotBlank() },
-        accountname = mappedAccount ?: raw.accountname ?: settings.defaultAccount.takeIf { it.isNotBlank() },
+        accountname = matchedAccount ?: raw.accountname ?: settings.defaultAccount.takeIf { it.isNotBlank() },
         tags = (defaultTags + raw.tags).distinct(),
     )
 }

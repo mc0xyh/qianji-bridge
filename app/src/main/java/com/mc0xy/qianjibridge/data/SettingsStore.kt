@@ -7,18 +7,11 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 private val Context.dataStore by preferencesDataStore(name = "qianji_bridge_settings")
-
-/** AI 输出分类 → 钱迹真实分类 的映射 */
-@Serializable
-data class CategoryMapping(
-    val from: String,
-    val to: String,
-)
 
 data class AppSettings(
     val providerId: String = "",
@@ -32,8 +25,12 @@ data class AppSettings(
     val autoSend: Boolean = true,
     val showQianjiResult: Boolean = true,
     val visionOnly: Boolean = true,
-    val mappings: List<CategoryMapping> = emptyList(),
-    val accountMappings: List<CategoryMapping> = emptyList(),
+    /** 钱迹里实际存在的分类名清单，识别时自动注入 prompt 约束 */
+    val customCategories: List<String> = emptyList(),
+    /** 钱迹里实际存在的资产/账户名清单，识别时自动注入 prompt 约束 */
+    val customAccounts: List<String> = emptyList(),
+    /** 自定义 system prompt，留空使用内置提示词 */
+    val customPrompt: String = "",
     val modelsDevFetchedAt: Long = 0L,
 )
 
@@ -52,14 +49,17 @@ object SettingsStore {
     private val KEY_AUTO_SEND = booleanPreferencesKey("auto_send")
     private val KEY_SHOW_RESULT = booleanPreferencesKey("show_result")
     private val KEY_VISION_ONLY = booleanPreferencesKey("vision_only")
-    private val KEY_MAPPINGS = stringPreferencesKey("mappings")
-    private val KEY_ACCOUNT_MAPPINGS = stringPreferencesKey("account_mappings")
+    private val KEY_CUSTOM_CATEGORIES = stringPreferencesKey("custom_categories")
+    private val KEY_CUSTOM_ACCOUNTS = stringPreferencesKey("custom_accounts")
+    private val KEY_CUSTOM_PROMPT = stringPreferencesKey("custom_prompt")
     private val KEY_FETCHED_AT = longPreferencesKey("models_dev_fetched_at")
+
+    private fun decodeStringList(raw: String?): List<String> = runCatching {
+        json.decodeFromString(ListSerializer(String.serializer()), raw.orEmpty())
+    }.getOrDefault(emptyList())
 
     suspend fun load(context: Context): AppSettings {
         val p = context.dataStore.data.first()
-        val mappings = decodeMappings(p[KEY_MAPPINGS])
-        val accountMappings = decodeMappings(p[KEY_ACCOUNT_MAPPINGS])
         return AppSettings(
             providerId = p[KEY_PROVIDER_ID].orEmpty(),
             providerName = p[KEY_PROVIDER_NAME].orEmpty(),
@@ -72,15 +72,12 @@ object SettingsStore {
             autoSend = p[KEY_AUTO_SEND] ?: true,
             showQianjiResult = p[KEY_SHOW_RESULT] ?: true,
             visionOnly = p[KEY_VISION_ONLY] ?: true,
-            mappings = mappings,
-            accountMappings = accountMappings,
+            customCategories = decodeStringList(p[KEY_CUSTOM_CATEGORIES]),
+            customAccounts = decodeStringList(p[KEY_CUSTOM_ACCOUNTS]),
+            customPrompt = p[KEY_CUSTOM_PROMPT].orEmpty(),
             modelsDevFetchedAt = p[KEY_FETCHED_AT] ?: 0L,
         )
     }
-
-    private fun decodeMappings(raw: String?): List<CategoryMapping> = runCatching {
-        json.decodeFromString(ListSerializer(CategoryMapping.serializer()), raw.orEmpty())
-    }.getOrDefault(emptyList())
 
     suspend fun setProvider(context: Context, id: String, name: String, suggestedBaseUrl: String?) {
         context.dataStore.edit {
@@ -99,17 +96,18 @@ object SettingsStore {
     suspend fun setAutoSend(context: Context, v: Boolean) = context.dataStore.edit { it[KEY_AUTO_SEND] = v }
     suspend fun setShowQianjiResult(context: Context, v: Boolean) = context.dataStore.edit { it[KEY_SHOW_RESULT] = v }
     suspend fun setVisionOnly(context: Context, v: Boolean) = context.dataStore.edit { it[KEY_VISION_ONLY] = v }
+    suspend fun setCustomPrompt(context: Context, v: String) = context.dataStore.edit { it[KEY_CUSTOM_PROMPT] = v }
     suspend fun setModelsDevFetchedAt(context: Context, v: Long) = context.dataStore.edit { it[KEY_FETCHED_AT] = v }
 
-    suspend fun setMappings(context: Context, mappings: List<CategoryMapping>) {
+    suspend fun setCustomCategories(context: Context, items: List<String>) {
         context.dataStore.edit {
-            it[KEY_MAPPINGS] = json.encodeToString(ListSerializer(CategoryMapping.serializer()), mappings)
+            it[KEY_CUSTOM_CATEGORIES] = json.encodeToString(ListSerializer(String.serializer()), items)
         }
     }
 
-    suspend fun setAccountMappings(context: Context, mappings: List<CategoryMapping>) {
+    suspend fun setCustomAccounts(context: Context, items: List<String>) {
         context.dataStore.edit {
-            it[KEY_ACCOUNT_MAPPINGS] = json.encodeToString(ListSerializer(CategoryMapping.serializer()), mappings)
+            it[KEY_CUSTOM_ACCOUNTS] = json.encodeToString(ListSerializer(String.serializer()), items)
         }
     }
 }

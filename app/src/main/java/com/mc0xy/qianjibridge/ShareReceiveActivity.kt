@@ -112,8 +112,13 @@ class ShareReceiveActivity : ComponentActivity() {
 
                 // 3. AI 识别
                 uiState.value = ShareUi(Phase.ANALYZING, "AI 正在分析账单…")
-                val raw = AiClient.analyzeBill(settings.baseUrl, settings.apiKey, settings.model, base64)
-                    .getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
+                val raw = AiClient.analyzeBill(
+                    settings.baseUrl,
+                    settings.apiKey,
+                    settings.model,
+                    base64,
+                    systemPrompt = AiClient.buildSystemPrompt(settings),
+                ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
 
                 // 4. 映射 + 默认值 + 校验
                 val bill = finalizeBill(raw, settings)

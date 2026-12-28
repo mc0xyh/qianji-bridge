@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,8 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -50,6 +53,35 @@ import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 区块标题：对齐 Card 行文字的起始位置（页面 gutter 12dp + 行内边距 16dp） */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    SmallTitle(
+        text = text,
+        modifier = modifier,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+/** 简化搜索输入框（Sheet 内使用，无展开态） */
+@Composable
+fun BasicInputField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    InputField(
+        query = query,
+        onQueryChange = onQueryChange,
+        onSearch = { },
+        expanded = false,
+        onExpandedChange = { },
+        label = label,
+        modifier = modifier,
+    )
+}
 
 /** 服务商图标：加载 lobehub SVG，失败时回退为首字母圆形头像 */
 @Composable
@@ -191,6 +223,7 @@ fun SettingsEditDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
     keyboardType: KeyboardType = KeyboardType.Text,
+    singleLine: Boolean = true,
 ) {
     val draft = remember(show) { TextFieldState(initial) }
     val focusRequester = remember { FocusRequester() }
@@ -205,6 +238,7 @@ fun SettingsEditDialog(
             TextField(
                 state = draft,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),

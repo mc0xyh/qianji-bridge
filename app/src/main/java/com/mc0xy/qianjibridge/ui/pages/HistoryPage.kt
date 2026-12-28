@@ -49,11 +49,11 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 fun HistoryPage(
     topPadding: Dp,
     scrollBehavior: ScrollBehavior,
+    refreshKey: String?,
     onEdit: (HistoryRecord) -> Unit,
 ) {
     val context = LocalContext.current
-    var refresh by remember { mutableIntStateOf(0) }
-    val records by produceState(emptyList<HistoryRecord>(), refresh) {
+    val records by produceState(emptyList<HistoryRecord>(), refreshKey) {
         value = HistoryStore.list(context)
     }
 

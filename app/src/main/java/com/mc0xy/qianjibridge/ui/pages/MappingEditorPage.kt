@@ -26,10 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.mc0xy.qianjibridge.data.CategoryMapping
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.ui.components.BackButton
+import com.mc0xy.qianjibridge.ui.components.SectionTitle
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -37,34 +38,20 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /**
- * 分类/账户映射共用编辑页。
- * @param onChange 提交新的完整映射列表（调用方负责持久化与刷新）
+ * 名称清单编辑页（管理分类 / 管理账户共用）。
+ * 用户直接维护钱迹里实际存在的名称，识别时自动注入 prompt 约束并做匹配。
  */
 @Composable
-fun MappingEditorPage(
+fun NameListEditorPage(
     title: String,
     hint: String,
-    mappings: List<CategoryMapping>,
+    items: List<String>,
     onBack: () -> Unit,
-    onChange: (List<CategoryMapping>) -> Unit,
+    onChange: (List<String>) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val fromState = rememberTextFieldState()
-    val toState = rememberTextFieldState()
-
-    fun submit() {
-        val from = fromState.text.toString().trim()
-        val to = toState.text.toString().trim()
-        if (from.isNotEmpty() && to.isNotEmpty()) {
-            val next = mappings.filter { it.from != from } + CategoryMapping(from, to)
-            onChange(next)
-            fromState.edit { replace(0, length, "") }
-            toState.edit { replace(0, length, "") }
-        }
-    }
+    val inputState = rememberTextFieldState()
 
     Scaffold(topBar = { SmallTopAppBar(title = title, navigationIcon = { BackButton(onBack) }) }) { padding ->
         Column(
@@ -73,25 +60,11 @@ fun MappingEditorPage(
                 .imePadding()
                 .padding(top = padding.calculateTopPadding()),
         ) {
-            Text(
-                text = hint,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+            SectionTitle(text = "添加")
             Card(modifier = Modifier.padding(horizontal = 12.dp)) {
                 TextField(
-                    state = fromState,
-                    label = "AI 识别名（如：咖啡、外卖、微信）",
-                    useLabelAsPlaceholder = true,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                )
-                TextField(
-                    state = toState,
-                    label = "钱迹真实名（如：三餐/::/午餐、微信零钱）",
+                    state = inputState,
+                    label = "名称（需与钱迹中完全一致）",
                     useLabelAsPlaceholder = true,
                     lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier
@@ -99,32 +72,38 @@ fun MappingEditorPage(
                         .padding(8.dp),
                 )
                 Row(Modifier.padding(12.dp)) {
-                    Button(onClick = { submit() }) { Text("添加映射") }
+                    Button(onClick = {
+                        val name = inputState.text.toString().trim()
+                        if (name.isNotEmpty() && items.none { it == name }) {
+                            onChange(items + name)
+                            inputState.edit { replace(0, length, "") }
+                        }
+                    }) { Text("添加") }
                 }
             }
             Spacer(Modifier.padding(vertical = 8.dp))
+            SectionTitle(text = "已保存（${items.size}）")
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(mappings, key = { it.from }) { m ->
-                    Card(
-                        insideMargin = PaddingValues(12.dp),
-                        pressFeedbackType = PressFeedbackType.None,
-                        modifier = Modifier.animateItem(),
-                    ) {
+                items(items, key = { it }) { name ->
+                    Card(insideMargin = PaddingValues(12.dp), modifier = Modifier.animateItem()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(text = m.from, style = MiuixTheme.textStyles.main)
-                                Text(
-                                    text = "→ ${m.to}",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
+                            Text(text = name, style = MiuixTheme.textStyles.main, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
-                            Button(onClick = { onChange(mappings - m) }) { Text("删除") }
+                            Button(onClick = { onChange(items - name) }) { Text("删除") }
                         }
+                    }
+                }
+                if (items.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            text = "还没有添加任何名称",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(12.dp),
+                        )
                     }
                 }
             }
@@ -136,11 +115,11 @@ fun MappingEditorPage(
 fun CategoryMappingPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mappings by remember { mutableStateOf<List<CategoryMapping>>(emptyList()) }
+    var items by remember { mutableStateOf<List<String>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        mappings = SettingsStore.load(context).mappings
+        items = SettingsStore.load(context).customCategories
         loaded = true
     }
 
@@ -149,15 +128,15 @@ fun CategoryMappingPage(onBack: () -> Unit) {
         return
     }
 
-    MappingEditorPage(
-        title = "分类映射",
-        hint = "AI 识别出的分类名 → 钱迹里的真实分类名（支持一二级：三餐/::/午餐）",
-        mappings = mappings,
+    NameListEditorPage(
+        title = "管理分类",
+        hint = "维护钱迹里实际存在的分类名（可含一二级，用 /::/ 分隔，如：三餐/::/午餐）。\n保存后自动注入 AI 提示词，识别结果优先从中匹配。",
+        items = items,
         onBack = onBack,
         onChange = { next ->
             scope.launch {
-                SettingsStore.setMappings(context, next)
-                mappings = next
+                SettingsStore.setCustomCategories(context, next)
+                items = next
             }
         },
     )
@@ -167,11 +146,11 @@ fun CategoryMappingPage(onBack: () -> Unit) {
 fun AccountMappingPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mappings by remember { mutableStateOf<List<CategoryMapping>>(emptyList()) }
+    var items by remember { mutableStateOf<List<String>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        mappings = SettingsStore.load(context).accountMappings
+        items = SettingsStore.load(context).customAccounts
         loaded = true
     }
 
@@ -180,15 +159,15 @@ fun AccountMappingPage(onBack: () -> Unit) {
         return
     }
 
-    MappingEditorPage(
-        title = "账户映射",
-        hint = "AI 识别出的账户名 → 钱迹里的真实资产名（如：微信 → 微信零钱、招行 → 招商银行储蓄卡）",
-        mappings = mappings,
+    NameListEditorPage(
+        title = "管理账户",
+        hint = "维护钱迹里实际存在的资产名（如：微信零钱、招商银行储蓄卡）。\n保存后自动注入 AI 提示词，识别结果优先从中匹配。",
+        items = items,
         onBack = onBack,
         onChange = { next ->
             scope.launch {
-                SettingsStore.setAccountMappings(context, next)
-                mappings = next
+                SettingsStore.setCustomAccounts(context, next)
+                items = next
             }
         },
     )
