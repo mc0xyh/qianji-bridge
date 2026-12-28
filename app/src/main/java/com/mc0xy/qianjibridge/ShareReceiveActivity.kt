@@ -306,10 +306,7 @@ private fun ShareOverlay(
             ) {
                 when (state.phase) {
                     Phase.ANALYZING -> {
-                        InfiniteProgressIndicator(
-                            modifier = Modifier.size(48.dp),
-                            color = MiuixTheme.colorScheme.primary,
-                        )
+                        InfiniteProgressIndicator()
                         Spacer(Modifier.height(16.dp))
                         Text(text = state.message, style = MiuixTheme.textStyles.main)
                     }

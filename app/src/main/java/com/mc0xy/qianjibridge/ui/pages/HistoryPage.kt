@@ -147,11 +147,7 @@ private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit, modifier: Mo
             }
             Spacer(Modifier.width(8.dp))
             if (processing) {
-                InfiniteProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    color = MiuixTheme.colorScheme.primary,
-                    strokeWidth = 2.dp,
-                )
+                InfiniteProgressIndicator()
                 Spacer(Modifier.width(6.dp))
             }
             Text(

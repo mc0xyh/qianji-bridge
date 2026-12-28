@@ -118,10 +118,7 @@ fun ProviderSheet(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    InfiniteProgressIndicator(
-                            modifier = Modifier.size(44.dp),
-                            color = MiuixTheme.colorScheme.primary,
-                        )
+                    InfiniteProgressIndicator()
                     Spacer(Modifier.height(12.dp))
                     Text("正在加载 models.dev 数据…", style = MiuixTheme.textStyles.main)
                 }
@@ -252,10 +249,7 @@ fun ModelSheet(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    InfiniteProgressIndicator(
-                            modifier = Modifier.size(44.dp),
-                            color = MiuixTheme.colorScheme.primary,
-                        )
+                    InfiniteProgressIndicator()
                     Spacer(Modifier.height(12.dp))
                     Text("正在从服务商拉取模型列表…", style = MiuixTheme.textStyles.main)
                 }
