@@ -1,0 +1,165 @@
+package com.mc0xy.qianjibridge.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * models.dev 数据模型（只取需要的字段，未知字段忽略）。
+ * 数据源：https://models.dev/api.json
+ */
+@Serializable
+data class ModelsDevModel(
+    val id: String,
+    val name: String? = null,
+    val attachment: Boolean? = null,
+    val modalities: ModelsDevModalities? = null,
+)
+
+@Serializable
+data class ModelsDevModalities(
+    val input: List<String> = emptyList(),
+    val output: List<String> = emptyList(),
+)
+
+@Serializable
+data class ModelsDevProvider(
+    val id: String? = null,
+    val name: String? = null,
+    val doc: String? = null,
+    val models: Map<String, ModelsDevModel> = emptyMap(),
+)
+
+@Serializable
+private data class FallbackSnapshot(
+    val fetched: String? = null,
+    val providers: Map<String, ModelsDevProvider> = emptyMap(),
+)
+
+object ModelsDevRepository {
+
+    const val API_URL = "https://models.dev/api.json"
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private fun cacheFile(context: Context) = File(context.filesDir, "models_dev_cache.json")
+
+    /**
+     * 获取提供商快照。优先读缓存文件；force 或无缓存时从 models.dev 拉取；
+     * 网络失败时回退到 assets 内置快照（离线兜底）。
+     */
+    suspend fun snapshot(context: Context, force: Boolean = false): Result<List<ModelsDevProvider>> =
+        withContext(Dispatchers.IO) {
+            val cache = cacheFile(context)
+            val fromCache = runCatching {
+                if (cache.exists()) decodeAny(cache.readText()) else null
+            }.getOrNull()
+
+            val result = if (!force && fromCache != null) {
+                Result.success(fromCache)
+            } else {
+                runCatching {
+                    val text = client.newCall(
+                        okhttp3.Request.Builder().url(API_URL).build()
+                    ).execute().use { resp ->
+                        check(resp.isSuccessful) { "HTTP ${resp.code}" }
+                        resp.body?.string().orEmpty()
+                    }
+                    val providers = decodeAny(text)
+                    cache.writeText(text)
+                    providers
+                }.recoverCatching { e ->
+                    // 网络失败：回退到内置快照
+                    val asset = context.assets.open("models_dev_fallback.json").use { it.readBytes().decodeToString() }
+                    json.decodeFromString<FallbackSnapshot>(asset).providers
+                        .map { (id, p) -> p.copy(id = p.id ?: id) }
+                }
+            }
+
+            result.mapCatching { providers ->
+                providers
+                    .filter { it.models.isNotEmpty() }
+                    .sortedBy { it.name?.lowercase() ?: it.id?.lowercase().orEmpty() }
+            }
+        }
+
+    private fun decodeAny(text: String): List<ModelsDevProvider> {
+        val root = json.parseToJsonElement(text)
+        return if (root is kotlinx.serialization.json.JsonObject) {
+            json.decodeFromString<Map<String, ModelsDevProvider>>(text)
+                .map { (id, p) -> p.copy(id = p.id ?: id) }
+        } else {
+            json.decodeFromString<FallbackSnapshot>(text).providers
+                .map { (id, p) -> p.copy(id = p.id ?: id) }
+        }
+    }
+
+    /** 支持图片输入的模型 */
+    fun visionModels(provider: ModelsDevProvider): List<ModelsDevModel> =
+        provider.models.values.filter { m ->
+            m.modalities?.input?.contains("image") == true || m.attachment == true
+        }.sortedBy { it.name ?: it.id }
+
+    /** lobehub 图标地址，models.dev 的 id 与 lobehub 图标 id 不一致时做映射 */
+    fun iconUrl(providerId: String): String {
+        val lobehubId = LOBEHUB_ID_MAP[providerId] ?: providerId
+        return "https://unpkg.com/@lobehub/icons-static-svg@latest/icons/$lobehubId.svg"
+    }
+
+    /** 常见提供商的 OpenAI 兼容 API 地址建议 */
+    fun suggestBaseUrl(providerId: String): String? = BASE_URL_SUGGESTIONS[providerId]
+
+    private val LOBEHUB_ID_MAP = mapOf(
+        "anthropic" to "claude",
+        "google" to "gemini",
+        "google-vertex" to "gemini",
+        "zhipuai" to "zhipu",
+        "zhipuai-coding-plan" to "zhipu",
+        "moonshotai" to "moonshot",
+        "moonshotai-cn" to "moonshot",
+        "siliconflow" to "siliconcloud",
+        "siliconflow-cn" to "siliconcloud",
+        "alibaba" to "qwen",
+        "alibaba-cn" to "qwen",
+        "alibaba-coding-plan" to "qwen",
+        "xai" to "grok",
+        "mistral" to "mistral-ai",
+        "togetherai" to "together",
+        "fireworks-ai" to "fireworks",
+        "openai" to "openai",
+        "deepseek" to "deepseek",
+    )
+
+    private val BASE_URL_SUGGESTIONS = mapOf(
+        "openai" to "https://api.openai.com/v1",
+        "anthropic" to "https://api.anthropic.com/v1",
+        "google" to "https://generativelanguage.googleapis.com/v1beta/openai",
+        "deepseek" to "https://api.deepseek.com/v1",
+        "zhipuai" to "https://open.bigmodel.cn/api/paas/v4",
+        "moonshotai" to "https://api.moonshot.cn/v1",
+        "siliconflow" to "https://api.siliconflow.cn/v1",
+        "siliconflow-cn" to "https://api.siliconflow.cn/v1",
+        "alibaba" to "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "alibaba-cn" to "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "openrouter" to "https://openrouter.ai/api/v1",
+        "xai" to "https://api.x.ai/v1",
+        "mistral" to "https://api.mistral.ai/v1",
+        "groq" to "https://api.groq.com/openai/v1",
+        "minimax" to "https://api.minimax.chat/v1",
+        "minimax-cn" to "https://api.minimax.chat/v1",
+        "togetherai" to "https://api.together.xyz/v1",
+        "fireworks-ai" to "https://api.fireworks.ai/inference/v1",
+        "ollama" to "http://127.0.0.1:11434/v1",
+        "modelscope" to "https://api-inference.modelscope.cn/v1",
+    )
+}
