@@ -1,7 +1,6 @@
 package com.mc0xy.qianjibridge.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,9 +30,14 @@ import com.mc0xy.qianjibridge.data.ModelsDevRepository
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 服务商图标：加载 lobehub SVG，失败时回退为首字母圆形头像 */
@@ -128,16 +132,13 @@ fun DebouncedTextField(
     return state
 }
 
-/** 简单的返回按钮（无图标依赖） */
+/** 简单的返回按钮（Miuix Symbol 图标） */
 @Composable
 fun BackButton(onBack: () -> Unit) {
-    Text(
-        text = "＜ 返回",
-        style = MiuixTheme.textStyles.main,
-        color = MiuixTheme.colorScheme.primary,
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(onClick = onBack)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    )
+    IconButton(onClick = onBack) {
+        Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
+            contentDescription = "返回",
+        )
+    }
 }

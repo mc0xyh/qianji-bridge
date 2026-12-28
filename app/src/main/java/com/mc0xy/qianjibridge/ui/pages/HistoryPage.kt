@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,11 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mc0xy.qianjibridge.data.HistoryRecord
 import com.mc0xy.qianjibridge.data.HistoryStore
@@ -40,11 +40,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 @Composable
-fun HistoryPage(topPadding: androidx.compose.ui.unit.Dp, onEdit: (HistoryRecord) -> Unit) {
+fun HistoryPage(
+    topPadding: Dp,
+    scrollBehavior: ScrollBehavior,
+    onEdit: (HistoryRecord) -> Unit,
+) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val records by produceState(emptyList<HistoryRecord>(), refresh) {
@@ -70,7 +76,9 @@ fun HistoryPage(topPadding: androidx.compose.ui.unit.Dp, onEdit: (HistoryRecord)
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         contentPadding = PaddingValues(
             start = 12.dp, end = 12.dp,
             top = topPadding + 8.dp, bottom = 24.dp,
@@ -78,13 +86,17 @@ fun HistoryPage(topPadding: androidx.compose.ui.unit.Dp, onEdit: (HistoryRecord)
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(records, key = { it.id }) { record ->
-            HistoryCard(record = record, onClick = { onEdit(record) })
+            HistoryCard(
+                record = record,
+                onClick = { onEdit(record) },
+                modifier = Modifier.animateItem(),
+            )
         }
     }
 }
 
 @Composable
-private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit) {
+private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     val timeText = remember(record.createdAt) {
         SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(record.createdAt))
@@ -95,7 +107,12 @@ private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit) {
         else -> "失败" to colors.error
     }
 
-    Card(onClick = onClick, insideMargin = PaddingValues(12.dp)) {
+    Card(
+        modifier = modifier,
+        insideMargin = PaddingValues(12.dp),
+        pressFeedbackType = PressFeedbackType.Sink,
+        onClick = onClick,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
                 model = record.thumbPath?.let { File(it) },

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,33 +20,41 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mc0xy.qianjibridge.ai.AiClient
+import com.mc0xy.qianjibridge.data.AppSettings
+import com.mc0xy.qianjibridge.data.HistoryStore
 import com.mc0xy.qianjibridge.data.ModelsDevRepository
 import com.mc0xy.qianjibridge.data.SettingsStore
-import com.mc0xy.qianjibridge.data.HistoryStore
 import com.mc0xy.qianjibridge.ui.Screen
 import com.mc0xy.qianjibridge.ui.components.DebouncedTextField
 import com.mc0xy.qianjibridge.ui.components.ProviderIcon
-import com.mc0xy.qianjibridge.ui.components.SettingRow
-import com.mc0xy.qianjibridge.ui.components.SwitchRow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -> Unit) {
+fun SettingsPage(
+    topPadding: Dp,
+    scrollBehavior: ScrollBehavior,
+    onNavigate: (Screen) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var settings by remember { mutableStateOf<com.mc0xy.qianjibridge.data.AppSettings?>(null) }
+    var settings by remember { mutableStateOf<AppSettings?>(null) }
     var testResult by remember { mutableStateOf("") }
     var testing by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -65,52 +72,52 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
         scope.launch { settings = SettingsStore.load(context) }
     }
 
+    val missing = buildList {
+        if (s.baseUrl.isBlank()) add("API 地址")
+        if (s.apiKey.isBlank()) add("API Key")
+        if (s.model.isBlank()) add("模型")
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
             .imePadding(),
         contentPadding = PaddingValues(
             start = 12.dp, end = 12.dp,
             top = topPadding + 8.dp, bottom = 24.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { SmallTitle(text = "AI 服务") }
-        item {
-            Card {
-                SettingRow(
+        item(key = "aiTitle") { SmallTitle(text = "AI 服务", modifier = Modifier.animateItem()) }
+        item(key = "aiCard") {
+            Card(modifier = Modifier.animateItem()) {
+                ArrowPreference(
                     title = s.providerName.ifBlank { "选择服务商" },
                     summary = s.providerId.ifBlank { "数据来自 models.dev" },
-                    onClick = { onNavigate(Screen.Providers) },
                     startAction = {
                         if (s.providerId.isNotBlank()) {
                             ProviderIcon(providerId = s.providerId, name = s.providerName, size = 28.dp)
                         }
                     },
-                    endActions = { Text("›", style = MiuixTheme.textStyles.title3) },
+                    onClick = { onNavigate(Screen.Providers) },
                 )
-                SettingRow(
+                ArrowPreference(
                     title = "模型",
                     summary = s.model.ifBlank { "请先选择服务商" },
                     onClick = { onNavigate(Screen.Models) },
                     enabled = s.providerId.isNotBlank(),
-                    endActions = { Text("›", style = MiuixTheme.textStyles.title3) },
                 )
                 DebouncedTextField(
                     initial = s.baseUrl,
                     label = "API 地址",
                     keyboardType = KeyboardType.Uri,
-                    onCommit = { v ->
-                        scope.launch { SettingsStore.setBaseUrl(context, v) }
-                    },
+                    onCommit = { v -> scope.launch { SettingsStore.setBaseUrl(context, v) } },
                 )
                 DebouncedTextField(
                     initial = s.apiKey,
                     label = "API Key",
                     keyboardType = KeyboardType.Password,
-                    onCommit = { v ->
-                        scope.launch { SettingsStore.setApiKey(context, v) }
-                    },
+                    onCommit = { v -> scope.launch { SettingsStore.setApiKey(context, v) } },
                 )
                 Row(
                     modifier = Modifier
@@ -147,12 +154,6 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
                         )
                     }
                 }
-                // 配置完整性内联校验提示（规范：错误引导需内联可见）
-                val missing = buildList {
-                    if (s.baseUrl.isBlank()) add("API 地址")
-                    if (s.apiKey.isBlank()) add("API Key")
-                    if (s.model.isBlank()) add("模型")
-                }
                 if (missing.isNotEmpty()) {
                     Text(
                         text = "配置未完成：缺少 ${missing.joinToString("、")}，分享识别功能暂不可用",
@@ -166,9 +167,9 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
             }
         }
 
-        item { SmallTitle(text = "记账默认") }
-        item {
-            Card {
+        item(key = "defaultTitle") { SmallTitle(text = "记账默认", modifier = Modifier.animateItem()) }
+        item(key = "defaultCard") {
+            Card(modifier = Modifier.animateItem()) {
                 DebouncedTextField(
                     initial = s.defaultBook,
                     label = "默认账本（可空）",
@@ -184,43 +185,47 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
                     label = "默认标签，逗号分隔（可空）",
                     onCommit = { v -> scope.launch { SettingsStore.setDefaultTags(context, v) } },
                 )
-                SwitchRow(
+                SwitchPreference(
+                    checked = s.autoSend,
+                    onCheckedChange = { v -> scope.launch { SettingsStore.setAutoSend(context, v); reload() } },
                     title = "自动发送到钱迹",
                     summary = "关闭后先进入确认页手动记账",
-                    checked = s.autoSend,
-                    onChange = { v -> scope.launch { SettingsStore.setAutoSend(context, v); reload() } },
                 )
-                SwitchRow(
+                SwitchPreference(
+                    checked = s.showQianjiResult,
+                    onCheckedChange = { v -> scope.launch { SettingsStore.setShowQianjiResult(context, v); reload() } },
                     title = "显示钱迹结果提示",
                     summary = "关闭后钱迹静默记账（showresult=0）",
-                    checked = s.showQianjiResult,
-                    onChange = { v -> scope.launch { SettingsStore.setShowQianjiResult(context, v); reload() } },
                 )
             }
         }
 
-        item { SmallTitle(text = "分类映射") }
-        item {
-            Card {
-                SettingRow(
+        item(key = "mappingTitle") { SmallTitle(text = "映射", modifier = Modifier.animateItem()) }
+        item(key = "mappingCard") {
+            Card(modifier = Modifier.animateItem()) {
+                ArrowPreference(
                     title = "管理分类映射",
-                    summary = "${s.mappings.size} 条映射 · AI 分类名 → 钱迹分类名",
+                    summary = "${s.mappings.size} 条 · AI 分类名 → 钱迹分类名",
                     onClick = { onNavigate(Screen.Mapping) },
-                    endActions = { Text("›", style = MiuixTheme.textStyles.title3) },
                 )
-                SwitchRow(
+                ArrowPreference(
+                    title = "管理账户映射",
+                    summary = "${s.accountMappings.size} 条 · AI 账户名 → 钱迹资产名（微信/支付宝/银行）",
+                    onClick = { onNavigate(Screen.Accounts) },
+                )
+                SwitchPreference(
+                    checked = s.visionOnly,
+                    onCheckedChange = { v -> scope.launch { SettingsStore.setVisionOnly(context, v); reload() } },
                     title = "仅显示支持图片的模型",
                     summary = "过滤 models.dev 中带图片输入的模型",
-                    checked = s.visionOnly,
-                    onChange = { v -> scope.launch { SettingsStore.setVisionOnly(context, v); reload() } },
                 )
             }
         }
 
-        item { SmallTitle(text = "其他") }
-        item {
-            Card {
-                SettingRow(
+        item(key = "otherTitle") { SmallTitle(text = "其他", modifier = Modifier.animateItem()) }
+        item(key = "otherCard") {
+            Card(modifier = Modifier.animateItem()) {
+                ArrowPreference(
                     title = "刷新模型数据",
                     summary = if (s.modelsDevFetchedAt > 0L) {
                         "上次拉取：" + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
@@ -240,19 +245,15 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
                         }
                     },
                     endActions = {
-                        Text(
-                            if (refreshing) "刷新中…" else "›",
-                            style = MiuixTheme.textStyles.title3,
-                        )
+                        Text(if (refreshing) "刷新中…" else "›", style = MiuixTheme.textStyles.title3)
                     },
                 )
-                SettingRow(
+                ArrowPreference(
                     title = "手动记账测试",
                     summary = "不走 AI，直接编辑账单发到钱迹",
                     onClick = { onNavigate(Screen.Edit(null)) },
-                    endActions = { Text("›", style = MiuixTheme.textStyles.title3) },
                 )
-                SettingRow(
+                ArrowPreference(
                     title = if (clearArmed) "再点一次确认清空" else "清空历史记录",
                     onClick = {
                         if (clearArmed) {
@@ -266,7 +267,7 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
             }
         }
 
-        item {
+        item(key = "footer") {
             Text(
                 text = "钱迹桥 v1.0.0 · 数据源 models.dev · 图标 lobehub",
                 style = MiuixTheme.textStyles.footnote2,

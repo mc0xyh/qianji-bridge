@@ -43,10 +43,10 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -105,7 +105,7 @@ fun EditBillPage(recordId: String?, onBack: () -> Unit) {
     val currentType = Bill.TAB_TYPES[typeIndex]
 
     Scaffold(topBar = {
-        TopAppBar(
+        SmallTopAppBar(
             title = if (recordId == null) "手动记账" else "编辑账单",
             navigationIcon = { BackButton(onBack) },
         )

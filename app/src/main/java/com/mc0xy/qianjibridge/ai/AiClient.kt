@@ -177,8 +177,8 @@ object AiClient {
 }
 
 /**
- * 应用用户设置：分类映射、默认账本/资产/标签。
- * AI 给出的 catename 先做本地映射，命中后替换为钱迹真实分类名。
+ * 应用用户设置：分类映射、账户映射、默认账本/资产/标签。
+ * AI 给出的 catename/accountname 先做本地映射，命中后替换为钱迹真实名称。
  */
 fun finalizeBill(raw: Bill, settings: AppSettings): Bill {
     val mappedCate = raw.catename?.let { c ->
@@ -186,11 +186,16 @@ fun finalizeBill(raw: Bill, settings: AppSettings): Bill {
             m.from == c || c.contains(m.from, ignoreCase = true) || m.from.contains(c, ignoreCase = true)
         }?.to
     }
+    val mappedAccount = raw.accountname?.let { a ->
+        settings.accountMappings.firstOrNull { m ->
+            m.from == a || a.contains(m.from, ignoreCase = true) || m.from.contains(a, ignoreCase = true)
+        }?.to
+    }
     val defaultTags = settings.defaultTags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
     return raw.copy(
         catename = mappedCate ?: raw.catename,
         bookname = raw.bookname ?: settings.defaultBook.takeIf { it.isNotBlank() },
-        accountname = raw.accountname ?: settings.defaultAccount.takeIf { it.isNotBlank() },
+        accountname = mappedAccount ?: raw.accountname ?: settings.defaultAccount.takeIf { it.isNotBlank() },
         tags = (defaultTags + raw.tags).distinct(),
     )
 }

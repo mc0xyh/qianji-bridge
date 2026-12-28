@@ -33,6 +33,7 @@ data class AppSettings(
     val showQianjiResult: Boolean = true,
     val visionOnly: Boolean = true,
     val mappings: List<CategoryMapping> = emptyList(),
+    val accountMappings: List<CategoryMapping> = emptyList(),
     val modelsDevFetchedAt: Long = 0L,
 )
 
@@ -52,13 +53,13 @@ object SettingsStore {
     private val KEY_SHOW_RESULT = booleanPreferencesKey("show_result")
     private val KEY_VISION_ONLY = booleanPreferencesKey("vision_only")
     private val KEY_MAPPINGS = stringPreferencesKey("mappings")
+    private val KEY_ACCOUNT_MAPPINGS = stringPreferencesKey("account_mappings")
     private val KEY_FETCHED_AT = longPreferencesKey("models_dev_fetched_at")
 
     suspend fun load(context: Context): AppSettings {
         val p = context.dataStore.data.first()
-        val mappings = runCatching {
-            json.decodeFromString(ListSerializer(CategoryMapping.serializer()), p[KEY_MAPPINGS].orEmpty())
-        }.getOrDefault(emptyList())
+        val mappings = decodeMappings(p[KEY_MAPPINGS])
+        val accountMappings = decodeMappings(p[KEY_ACCOUNT_MAPPINGS])
         return AppSettings(
             providerId = p[KEY_PROVIDER_ID].orEmpty(),
             providerName = p[KEY_PROVIDER_NAME].orEmpty(),
@@ -72,9 +73,14 @@ object SettingsStore {
             showQianjiResult = p[KEY_SHOW_RESULT] ?: true,
             visionOnly = p[KEY_VISION_ONLY] ?: true,
             mappings = mappings,
+            accountMappings = accountMappings,
             modelsDevFetchedAt = p[KEY_FETCHED_AT] ?: 0L,
         )
     }
+
+    private fun decodeMappings(raw: String?): List<CategoryMapping> = runCatching {
+        json.decodeFromString(ListSerializer(CategoryMapping.serializer()), raw.orEmpty())
+    }.getOrDefault(emptyList())
 
     suspend fun setProvider(context: Context, id: String, name: String, suggestedBaseUrl: String?) {
         context.dataStore.edit {
@@ -98,6 +104,12 @@ object SettingsStore {
     suspend fun setMappings(context: Context, mappings: List<CategoryMapping>) {
         context.dataStore.edit {
             it[KEY_MAPPINGS] = json.encodeToString(ListSerializer(CategoryMapping.serializer()), mappings)
+        }
+    }
+
+    suspend fun setAccountMappings(context: Context, mappings: List<CategoryMapping>) {
+        context.dataStore.edit {
+            it[KEY_ACCOUNT_MAPPINGS] = json.encodeToString(ListSerializer(CategoryMapping.serializer()), mappings)
         }
     }
 }
