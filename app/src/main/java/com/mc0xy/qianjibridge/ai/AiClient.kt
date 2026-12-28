@@ -91,6 +91,45 @@ object AiClient {
         return base + extra
     }
 
+    /**
+     * 构建视觉识别请求体（独立函数以便单元测试验证图片确实在请求中）。
+     */
+    internal fun buildVisionPayload(
+        model: String,
+        imageBase64: String,
+        systemPrompt: String?,
+        reasoningEffort: String?,
+    ): JsonObject = buildJsonObject {
+        put("model", model)
+        // 推理模型（reasoning_effort 非空）通常不接受自定义 temperature，避免 400
+        if (reasoningEffort.isNullOrBlank()) {
+            put("temperature", 0.1)
+        } else {
+            put("reasoning_effort", reasoningEffort)
+        }
+        put("messages", buildJsonArray {
+            add(buildJsonObject {
+                put("role", "system")
+                put("content", systemPrompt?.takeIf { it.isNotBlank() } ?: PROMPT)
+            })
+            add(buildJsonObject {
+                put("role", "user")
+                put("content", buildJsonArray {
+                    add(buildJsonObject {
+                        put("type", "text")
+                        put("text", "请分析这张图片并输出账单 JSON。")
+                    })
+                    add(buildJsonObject {
+                        put("type", "image_url")
+                        put("image_url", buildJsonObject {
+                            put("url", "data:image/jpeg;base64,$imageBase64")
+                        })
+                    })
+                })
+            })
+        })
+    }
+
     /** 调用 OpenAI 兼容接口做图片识别，返回账单 + 原始返回 + 用量 */
     suspend fun analyzeBill(
         baseUrl: String,
@@ -103,36 +142,7 @@ object AiClient {
     ): Result<AiAnalysis> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val payload = buildJsonObject {
-                    put("model", model)
-                    // 推理模型（reasoning_effort 非空）通常不接受自定义 temperature，避免 400
-                    if (reasoningEffort.isNullOrBlank()) {
-                        put("temperature", 0.1)
-                    } else {
-                        put("reasoning_effort", reasoningEffort)
-                    }
-                    put("messages", buildJsonArray {
-                        add(buildJsonObject {
-                            put("role", "system")
-                            put("content", systemPrompt?.takeIf { it.isNotBlank() } ?: PROMPT)
-                        })
-                        add(buildJsonObject {
-                            put("role", "user")
-                            put("content", buildJsonArray {
-                                add(buildJsonObject {
-                                    put("type", "text")
-                                    put("text", "请分析这张图片并输出账单 JSON。")
-                                })
-                                add(buildJsonObject {
-                                    put("type", "image_url")
-                                    put("image_url", buildJsonObject {
-                                        put("url", "data:image/jpeg;base64,$imageBase64")
-                                    })
-                                })
-                            })
-                        })
-                    })
-                }
+                val payload = buildVisionPayload(model, imageBase64, systemPrompt, reasoningEffort)
 
                 val request = Request.Builder()
                     .url(normalizeBaseUrl(baseUrl) + "/chat/completions")
@@ -151,8 +161,90 @@ object AiClient {
             }
         }
 
-    /** 测试连通性：GET {baseUrl}/models，区分成功/认证失败/地址可达 */
-    suspend fun testConnection(baseUrl: String, apiKey: String): Result<String> =
+    /** 视觉自检探针结果 */
+    data class VisionProbe(
+        val reply: String,
+        val promptTokens: Int,
+        val totalTokens: Int,
+    )
+
+    /**
+     * 视觉自检：用内置测试图（含已知金额 88.50）调用当前配置的模型，
+     * 直接验证「图片是否真的被模型看到」。若模型没读图，会凭空回答或报错，
+     * 且 prompt tokens 会异常偏低——这是判断服务商是否剥离图片的硬证据。
+     */
+    suspend fun visionProbe(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        imageBase64: String,
+        reasoningEffort: String? = null,
+    ): Result<VisionProbe> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = buildJsonObject {
+                    put("model", model)
+                    if (reasoningEffort.isNullOrBlank()) {
+                        put("temperature", 0.1)
+                    } else {
+                        put("reasoning_effort", reasoningEffort)
+                    }
+                    put("max_tokens", 64)
+                    put("messages", buildJsonArray {
+                        add(buildJsonObject {
+                            put("role", "user")
+                            put("content", buildJsonArray {
+                                add(buildJsonObject {
+                                    put("type", "text")
+                                    put("text", "What is the numeric amount printed in this image? Reply with the number only, nothing else.")
+                                })
+                                add(buildJsonObject {
+                                    put("type", "image_url")
+                                    put("image_url", buildJsonObject {
+                                        put("url", "data:image/png;base64,$imageBase64")
+                                    })
+                                })
+                            })
+                        })
+                    })
+                }
+                val request = Request.Builder()
+                    .url(normalizeBaseUrl(baseUrl) + "/chat/completions")
+                    .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+                    .post(
+                        payload.toString().toByteArray(Charsets.UTF_8)
+                            .toRequestBody("application/json; charset=utf-8".toMediaType())
+                    )
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    check(resp.isSuccessful) { "接口返回 HTTP ${resp.code}：${body.take(200)}" }
+                    val root = json.parseToJsonElement(body) as? JsonObject
+                        ?: throw IllegalStateException("响应不是 JSON")
+                    val reply = (root["choices"]?.let {
+                        json.decodeFromJsonElement(kotlinx.serialization.json.JsonArray.serializer(), it)
+                    }?.firstOrNull() as? JsonObject)
+                        ?.get("message")?.let { it as? JsonObject }
+                        ?.get("content")?.let { c ->
+                            when (c) {
+                                is JsonPrimitive -> c.content
+                                is kotlinx.serialization.json.JsonArray ->
+                                    c.mapNotNull { (it as? JsonObject)?.get("text")?.let { t -> (t as? JsonPrimitive)?.content } }
+                                        .joinToString("\n")
+                                else -> ""
+                            }
+                        }.orEmpty()
+                    val usage = (root["usage"] as? JsonObject)
+                    VisionProbe(
+                        reply = reply.trim(),
+                        promptTokens = ((usage?.get("prompt_tokens") as? JsonPrimitive)?.content)?.toIntOrNull() ?: 0,
+                        totalTokens = ((usage?.get("total_tokens") as? JsonPrimitive)?.content)?.toIntOrNull() ?: 0,
+                    )
+                }
+            }
+        }
+
+    /** 测试连通性：GET {baseUrl}/models，区分成功/认证失败/地址可达 */    suspend fun testConnection(baseUrl: String, apiKey: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val request = Request.Builder()

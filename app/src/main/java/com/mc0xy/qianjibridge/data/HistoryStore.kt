@@ -42,6 +42,8 @@ data class HistoryRecord(
     val usage: TokenUsage? = null,
     /** 图片疑似未被模型接收（用量异常偏低），识别结果不可信 */
     val imageSuspect: Boolean = false,
+    /** 实际发送给 AI 的图片大小（KB），0=未知。与 usage 对照可判断图片是否被模型接收 */
+    val imageKb: Int = 0,
 )
 
 object HistoryStore {

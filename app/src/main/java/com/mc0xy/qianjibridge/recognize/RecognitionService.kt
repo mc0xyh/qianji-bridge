@@ -146,6 +146,7 @@ class RecognitionService : Service() {
                         rawResponse = analysis.rawContent,
                         usage = analysis.usage,
                         imageSuspect = analysis.imageSuspect,
+                        imageKb = image.kb,
                     ),
                 )
 
@@ -154,7 +155,7 @@ class RecognitionService : Service() {
                     val sent = QianjiDeeplink.send(this@RecognitionService, deeplink)
                     updateRecord(recordId, bill, deeplink, thumbPath, if (sent) RecordStatus.SENT else RecordStatus.FAILED,
                         if (sent) suspectWarning else "唤起钱迹失败，请确认已安装并登录钱迹",
-                        analysis.rawContent, analysis.usage, analysis.imageSuspect)
+                        analysis.rawContent, analysis.usage, analysis.imageSuspect, image.kb)
                     if (sent) {
                         finishNotification(
                             title = "已发送到钱迹",
@@ -219,6 +220,7 @@ class RecognitionService : Service() {
         rawResponse: String = "",
         usage: com.mc0xy.qianjibridge.data.TokenUsage? = null,
         imageSuspect: Boolean = false,
+        imageKb: Int = 0,
     ) {
         HistoryStore.update(
             this@RecognitionService,
@@ -233,6 +235,7 @@ class RecognitionService : Service() {
                 rawResponse = rawResponse,
                 usage = usage,
                 imageSuspect = imageSuspect,
+                imageKb = imageKb,
             ),
         )
     }

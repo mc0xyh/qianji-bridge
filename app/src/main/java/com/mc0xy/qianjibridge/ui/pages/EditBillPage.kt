@@ -217,7 +217,8 @@ fun EditBillPage(
                         }
                         if (usageText.isNotBlank()) {
                             Text(
-                                text = usageText,
+                                text = usageText +
+                                    (existingRecord?.imageKb?.takeIf { it > 0 }?.let { " · 发送图片 ${it}KB" } ?: ""),
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )

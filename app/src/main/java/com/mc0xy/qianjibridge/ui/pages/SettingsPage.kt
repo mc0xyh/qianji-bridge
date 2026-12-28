@@ -64,6 +64,8 @@ fun SettingsPage(
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     var testResult by remember { mutableStateOf("") }
     var testing by remember { mutableStateOf(false) }
+    var probing by remember { mutableStateOf(false) }
+    var probeResult by remember { mutableStateOf("") }
     var refreshing by remember { mutableStateOf(false) }
     var clearArmed by remember { mutableStateOf(false) }
     var editingField by remember { mutableStateOf<String?>(null) }
@@ -167,6 +169,45 @@ fun SettingsPage(
                                 val r = AiClient.testConnection(s.baseUrl, s.apiKey)
                                 testing = false
                                 testResult = r.getOrElse { "连接失败：${it.message}" }
+                            }
+                        }
+                    },
+                )
+                ArrowPreference(
+                    title = "视觉自检",
+                    summary = when {
+                        probing -> "正在发送内置测试图…"
+                        probeResult.isNotEmpty() -> probeResult
+                        else -> "验证当前模型能否真正读到图片"
+                    },
+                    onClick = {
+                        if (probing) return@ArrowPreference
+                        if (s.baseUrl.isBlank() || s.model.isBlank()) {
+                            probeResult = "请先设置 API 地址并选择模型"
+                        } else {
+                            probing = true
+                            probeResult = ""
+                            scope.launch {
+                                val r = runCatching {
+                                    val png = context.assets.open("vision_test.png").use { it.readBytes() }
+                                    val b64 = android.util.Base64.encodeToString(png, android.util.Base64.NO_WRAP)
+                                    AiClient.visionProbe(s.baseUrl, s.apiKey, s.model, b64, s.reasoningEffort.ifBlank { null })
+                                }.getOrElse { throw it }
+                                probing = false
+                                r.fold(
+                                    onSuccess = { probe ->
+                                        val readOk = probe.reply.replace(",", "").contains("88.5")
+                                        probeResult = when {
+                                            readOk && probe.promptTokens >= 500 ->
+                                                "✓ 模型能读图（回复「${probe.reply.take(24)}」，用量 ${probe.promptTokens} tokens）"
+                                            readOk ->
+                                                "✓ 回复正确但用量偏低（${probe.promptTokens} tokens），部分服务商不计图片 tokens"
+                                            else ->
+                                                "✗ 模型没读到图（回复「${probe.reply.take(24)}」，仅 ${probe.promptTokens} tokens）——请更换视觉模型"
+                                        }
+                                    },
+                                    onFailure = { probeResult = "自检失败：${it.message?.take(80)}" },
+                                )
                             }
                         }
                     },

@@ -215,6 +215,7 @@ class ShareReceiveActivity : ComponentActivity() {
                         rawResponse = analysis.rawContent,
                         usage = analysis.usage,
                         imageSuspect = analysis.imageSuspect,
+                        imageKb = image.kb,
                     ),
                 )
 
@@ -233,6 +234,7 @@ class ShareReceiveActivity : ComponentActivity() {
                             rawResponse = analysis.rawContent,
                             usage = analysis.usage,
                             imageSuspect = analysis.imageSuspect,
+                            imageKb = image.kb,
                         ),
                     )
                     if (sent) {
