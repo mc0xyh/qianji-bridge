@@ -45,11 +45,11 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassScrollableTabRow
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.layout.DialogMotion
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -60,8 +60,12 @@ private fun TextFieldState.initWith(text: String) {
     edit { replace(0, length, text) }
 }
 
+/** 字段提示文字的水平缩进：与 GlassTextField 内部文字对齐（页面 gutter 12 + 字段内边距 16） */
+private val HintHorizontal = 28.dp
+
 /**
  * 编辑账单页（全屏，Miuix Glass 风格）。
+ * 表单按官方 GlassTextFieldDemo 规范：GlassTextField 裸排、统一间距，不套双层卡片。
  * @param recordId null 或空串=新建；非空=编辑对应历史记录
  */
 @Composable
@@ -144,69 +148,72 @@ fun EditBillPage(
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = 32.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "amount") {
-                GlassCard(insideMargin = PaddingValues(16.dp)) {
-                    TextField(
-                        state = moneyState,
-                        label = "金额",
-                        useLabelAsPlaceholder = false,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Medium),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    GlassScrollableTabRow(
-                        tabs = Bill.TAB_NAMES,
-                        selectedIndex = typeIndex,
-                        onSelect = { typeIndex = it },
-                        backdrop = backdrop,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+            // 金额 + 类型（官方 GlassTextField 形态：玻璃输入框 + 玻璃分段选择）
+            item(key = "money") {
+                GlassTextField(
+                    state = moneyState,
+                    label = "金额",
+                    useLabelAsPlaceholder = false,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    textStyle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Medium),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item(key = "type") {
+                GlassScrollableTabRow(
+                    tabs = Bill.TAB_NAMES,
+                    selectedIndex = typeIndex,
+                    onSelect = { typeIndex = it },
+                    backdrop = backdrop,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             item(key = "detailTitle") { SectionTitleCompat("明细") }
-            item(key = "detailCard") {
-                GlassCard {
+            item(key = "detailFields") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Field(state = timeState, label = "时间", hint = "格式 yyyy-MM-dd HH:mm:ss，留空为当前时间")
                     Field(state = remarkState, label = "备注")
                     Field(state = cateState, label = "分类", hint = "如：餐饮；一二级用 三餐/::/午餐 分隔")
-                    Field(state = couponState, label = "优惠券金额", keyboardType = KeyboardType.Decimal, hint = "红包/满减实际抵扣的金额（money 含该部分）")
+                    Field(
+                        state = couponState,
+                        label = "优惠券金额",
+                        keyboardType = KeyboardType.Decimal,
+                        hint = "红包/满减抵扣的金额，已含在金额内",
+                    )
                     Field(state = bookState, label = "账本")
                 }
             }
 
             if (Bill.needsSecondAccount(currentType)) {
                 item(key = "transferTitle") { SectionTitleCompat("转账信息") }
-                item(key = "transferCard") {
-                    GlassCard {
+                item(key = "transferFields") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Field(state = accountState, label = "转出账户")
                         Field(state = account2State, label = "转入账户")
                         Field(state = feeState, label = "手续费", keyboardType = KeyboardType.Decimal)
                     }
                 }
             } else {
-                item(key = "accountCard") {
-                    GlassCard {
-                        Field(state = accountState, label = "资产账户")
-                    }
+                item(key = "accountTitle") { SectionTitleCompat("资产") }
+                item(key = "accountFields") {
+                    Field(state = accountState, label = "资产账户")
                 }
             }
 
-            item(key = "tagsCard") {
-                GlassCard {
-                    Field(state = tagsState, label = "标签", hint = "逗号分隔；需已存在于钱迹，否则记账会被拒绝")
-                }
+            item(key = "tagsTitle") { SectionTitleCompat("标签") }
+            item(key = "tagsField") {
+                Field(state = tagsState, label = "标签", hint = "逗号分隔；需已存在于钱迹，否则记账会被拒绝")
             }
 
             // AI 原始返回与用量（仅识别类记录）
             if (rawResponse.isNotBlank()) {
                 item(key = "aiTitle") { SectionTitleCompat("AI 返回详情") }
                 item(key = "aiCard") {
-                    GlassCard(insideMargin = PaddingValues(16.dp)) {
+                    GlassCard(insideMargin = PaddingValues(16.dp), modifier = Modifier.fillMaxWidth()) {
                         if (imageSuspect) {
                             Text(
                                 text = "⚠️ 图片疑似未被模型接收，以下返回为编造内容，请更换支持视觉的模型后重新识别",
@@ -252,7 +259,7 @@ fun EditBillPage(
                         text = errorText,
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        modifier = Modifier.padding(horizontal = HintHorizontal - 12.dp),
                     )
                 }
             }
@@ -293,6 +300,7 @@ fun EditBillPage(
                                         rawResponse = rec?.rawResponse.orEmpty(),
                                         usage = rec?.usage,
                                         imageSuspect = rec?.imageSuspect == true,
+                                        imageKb = rec?.imageKb ?: 0,
                                     )
                                     if (rec == null) HistoryStore.add(context, newRecord) else HistoryStore.update(context, newRecord)
                                     QianjiDeeplink.send(context, deeplink)
@@ -396,6 +404,7 @@ private fun SectionTitleCompat(text: String) {
     SmallTitle(text = text, insideMargin = PaddingValues(4.dp, 8.dp))
 }
 
+/** Glass 输入字段：官方 GlassTextField 形态，提示文字与字段内部值对齐 */
 @Composable
 private fun Field(
     state: TextFieldState,
@@ -404,22 +413,21 @@ private fun Field(
     hint: String? = null,
 ) {
     Column {
-        TextField(
+        GlassTextField(
             state = state,
             label = label,
             useLabelAsPlaceholder = false,
             lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
         if (hint != null) {
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = hint,
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = HintHorizontal),
             )
         }
     }
