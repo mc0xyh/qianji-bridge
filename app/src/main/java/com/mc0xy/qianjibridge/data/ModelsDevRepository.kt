@@ -118,6 +118,31 @@ object ModelsDevRepository {
             m.modalities?.input?.contains("image") == true || m.attachment == true
         }.sortedBy { it.name ?: it.id }
 
+    /**
+     * 视觉能力预检：在 models.dev 全量数据中查找该模型 ID，
+     * 若能找到且所有匹配项都不支持图片输入，返回阻断原因（含模型名）；
+     * 找不到（自定义网关模型）或数据不可用时返回 null，不阻断。
+     */
+    suspend fun nonVisionReason(context: Context, modelId: String): String? =
+        withContext(Dispatchers.IO) {
+            val providers = runCatching { snapshot(context).getOrNull() }.getOrNull() ?: return@withContext null
+            val id = modelId.trim()
+            if (id.isEmpty()) return@withContext null
+            var matches = providers.mapNotNull { it.models[id] }
+            if (matches.isEmpty()) {
+                // 部分网关把模型挂在不同前缀下，退化为包含匹配
+                matches = providers.flatMap { p ->
+                    p.models.entries.filter { it.key.contains(id, ignoreCase = true) }.map { it.value }
+                }
+            }
+            if (matches.isEmpty()) return@withContext null
+            val anyVision = matches.any { m ->
+                m.modalities?.input?.contains("image") == true || m.attachment == true
+            }
+            if (anyVision) null
+            else "所选模型「$modelId」不支持图片输入（据 models.dev 数据），请更换视觉模型后再分享识别"
+        }
+
     /** lobehub 图标地址，models.dev 的 id 与 lobehub 图标 id 不一致时做映射 */
     fun iconUrl(providerId: String): String = lobeHubIcon(providerId)
 

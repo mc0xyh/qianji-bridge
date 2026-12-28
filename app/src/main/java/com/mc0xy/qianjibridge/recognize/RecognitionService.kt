@@ -17,6 +17,7 @@ import com.mc0xy.qianjibridge.ai.AiClient
 import com.mc0xy.qianjibridge.ai.finalizeBill
 import com.mc0xy.qianjibridge.data.HistoryRecord
 import com.mc0xy.qianjibridge.data.HistoryStore
+import com.mc0xy.qianjibridge.data.ModelsDevRepository
 import com.mc0xy.qianjibridge.data.RecordStatus
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.qianji.Bill
@@ -106,6 +107,10 @@ class RecognitionService : Service() {
                 if (settings.apiKey.isBlank() || settings.baseUrl.isBlank() || settings.model.isBlank()) {
                     throw IllegalStateException("尚未完成 AI 配置，请先打开应用设置")
                 }
+                // 视觉能力预检：已知不支持图片的模型直接失败，避免纯文本回答产生编造数据
+                ModelsDevRepository.nonVisionReason(this@RecognitionService, settings.model)?.let {
+                    throw IllegalStateException(it)
+                }
 
                 update("AI 正在分析账单…", 35, ongoing = true, chip = "识别中")
                 val analysis = AiClient.analyzeBill(
@@ -115,8 +120,13 @@ class RecognitionService : Service() {
                     image.base64,
                     systemPrompt = AiClient.buildSystemPrompt(settings),
                     reasoningEffort = settings.reasoningEffort.ifBlank { null },
+                    imageKb = image.kb,
                 ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
                 val raw = analysis.bill
+                // 图片疑似未被接收（用量异常偏低）时，识别结果不可信
+                val suspectWarning = if (analysis.imageSuspect) {
+                    "⚠️ 图片疑似未被模型接收（用量仅 ${analysis.usage?.promptTokens} tokens），结果不可信，请确认模型支持视觉"
+                } else ""
 
                 val bill = finalizeBill(raw, settings)
                 val errors = QianjiDeeplink.validate(bill)
@@ -132,9 +142,10 @@ class RecognitionService : Service() {
                         bill = bill,
                         deeplink = deeplink,
                         status = RecordStatus.PENDING,
-                        detail = "识别完成",
+                        detail = if (suspectWarning.isEmpty()) "识别完成" else suspectWarning,
                         rawResponse = analysis.rawContent,
                         usage = analysis.usage,
+                        imageSuspect = analysis.imageSuspect,
                     ),
                 )
 
@@ -142,8 +153,8 @@ class RecognitionService : Service() {
                 if (settings.autoSend) {
                     val sent = QianjiDeeplink.send(this@RecognitionService, deeplink)
                     updateRecord(recordId, bill, deeplink, thumbPath, if (sent) RecordStatus.SENT else RecordStatus.FAILED,
-                        if (sent) "" else "唤起钱迹失败，请确认已安装并登录钱迹",
-                        analysis.rawContent, analysis.usage)
+                        if (sent) suspectWarning else "唤起钱迹失败，请确认已安装并登录钱迹",
+                        analysis.rawContent, analysis.usage, analysis.imageSuspect)
                     if (sent) {
                         finishNotification(
                             title = "已发送到钱迹",
@@ -207,6 +218,7 @@ class RecognitionService : Service() {
         detail: String,
         rawResponse: String = "",
         usage: com.mc0xy.qianjibridge.data.TokenUsage? = null,
+        imageSuspect: Boolean = false,
     ) {
         HistoryStore.update(
             this@RecognitionService,
@@ -220,6 +232,7 @@ class RecognitionService : Service() {
                 detail = detail,
                 rawResponse = rawResponse,
                 usage = usage,
+                imageSuspect = imageSuspect,
             ),
         )
     }

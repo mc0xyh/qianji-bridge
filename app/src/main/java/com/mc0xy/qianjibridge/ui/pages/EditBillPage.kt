@@ -80,6 +80,7 @@ fun EditBillPage(
     var existingRecord by remember { mutableStateOf<HistoryRecord?>(null) }
     var rawResponse by remember { mutableStateOf("") }
     var usageText by remember { mutableStateOf("") }
+    var imageSuspect by remember { mutableStateOf(false) }
     var showRaw by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -103,6 +104,7 @@ fun EditBillPage(
         usageText = rec?.usage?.let { u ->
             "提示 ${u.promptTokens} · 生成 ${u.completionTokens} · 共计 ${u.totalTokens} tokens"
         }.orEmpty()
+        imageSuspect = rec?.imageSuspect == true
         val bill = rec?.bill ?: Bill()
         typeIndex = Bill.TAB_TYPES.indexOf(bill.type).coerceAtLeast(0)
         moneyState.initWith(bill.money)
@@ -205,6 +207,14 @@ fun EditBillPage(
                 item(key = "aiTitle") { SectionTitleCompat("AI 返回详情") }
                 item(key = "aiCard") {
                     GlassCard(insideMargin = PaddingValues(16.dp)) {
+                        if (imageSuspect) {
+                            Text(
+                                text = "⚠️ 图片疑似未被模型接收，以下返回为编造内容，请更换支持视觉的模型后重新识别",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                         if (usageText.isNotBlank()) {
                             Text(
                                 text = usageText,
@@ -281,6 +291,7 @@ fun EditBillPage(
                                         detail = "手动发送",
                                         rawResponse = rec?.rawResponse.orEmpty(),
                                         usage = rec?.usage,
+                                        imageSuspect = rec?.imageSuspect == true,
                                     )
                                     if (rec == null) HistoryStore.add(context, newRecord) else HistoryStore.update(context, newRecord)
                                     QianjiDeeplink.send(context, deeplink)

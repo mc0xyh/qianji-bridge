@@ -31,6 +31,7 @@ import com.mc0xy.qianjibridge.ai.AiClient
 import com.mc0xy.qianjibridge.ai.finalizeBill
 import com.mc0xy.qianjibridge.data.HistoryRecord
 import com.mc0xy.qianjibridge.data.HistoryStore
+import com.mc0xy.qianjibridge.data.ModelsDevRepository
 import com.mc0xy.qianjibridge.data.RecordStatus
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.qianji.Bill
@@ -176,6 +177,10 @@ class ShareReceiveActivity : ComponentActivity() {
                 if (settings.apiKey.isBlank() || settings.baseUrl.isBlank() || settings.model.isBlank()) {
                     throw IllegalStateException("尚未完成 AI 配置，请先打开应用设置")
                 }
+                // 视觉能力预检：已知不支持图片的模型直接失败，避免编造数据
+                ModelsDevRepository.nonVisionReason(this@ShareReceiveActivity, settings.model)?.let {
+                    throw IllegalStateException(it)
+                }
 
                 uiState.value = ShareUi(Phase.ANALYZING, "AI 正在分析账单…")
                 val analysis = AiClient.analyzeBill(
@@ -185,8 +190,12 @@ class ShareReceiveActivity : ComponentActivity() {
                     image.base64,
                     systemPrompt = AiClient.buildSystemPrompt(settings),
                     reasoningEffort = settings.reasoningEffort.ifBlank { null },
+                    imageKb = image.kb,
                 ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
                 val raw = analysis.bill
+                val suspectWarning = if (analysis.imageSuspect) {
+                    "⚠️ 图片疑似未被模型接收（用量仅 ${analysis.usage?.promptTokens} tokens），结果不可信，请确认模型支持视觉"
+                } else ""
 
                 val bill = finalizeBill(raw, settings)
                 val errors = QianjiDeeplink.validate(bill)
@@ -202,9 +211,10 @@ class ShareReceiveActivity : ComponentActivity() {
                         bill = bill,
                         deeplink = deeplink,
                         status = RecordStatus.PENDING,
-                        detail = "识别完成",
+                        detail = if (suspectWarning.isEmpty()) "识别完成" else suspectWarning,
                         rawResponse = analysis.rawContent,
                         usage = analysis.usage,
+                        imageSuspect = analysis.imageSuspect,
                     ),
                 )
 
@@ -219,9 +229,10 @@ class ShareReceiveActivity : ComponentActivity() {
                             bill = bill,
                             deeplink = deeplink,
                             status = if (sent) RecordStatus.SENT else RecordStatus.FAILED,
-                            detail = if (sent) "" else "唤起钱迹失败，请确认已安装并登录钱迹",
+                            detail = if (sent) suspectWarning else "唤起钱迹失败，请确认已安装并登录钱迹",
                             rawResponse = analysis.rawContent,
                             usage = analysis.usage,
+                            imageSuspect = analysis.imageSuspect,
                         ),
                     )
                     if (sent) {

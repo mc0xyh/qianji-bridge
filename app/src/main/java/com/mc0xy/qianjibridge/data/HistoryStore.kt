@@ -40,6 +40,8 @@ data class HistoryRecord(
     val rawResponse: String = "",
     /** 本次 AI 调用的 token 用量 */
     val usage: TokenUsage? = null,
+    /** 图片疑似未被模型接收（用量异常偏低），识别结果不可信 */
+    val imageSuspect: Boolean = false,
 )
 
 object HistoryStore {

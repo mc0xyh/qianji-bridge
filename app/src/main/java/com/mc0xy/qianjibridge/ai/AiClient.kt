@@ -43,6 +43,11 @@ data class AiAnalysis(
     val bill: Bill,
     val rawContent: String,
     val usage: com.mc0xy.qianjibridge.data.TokenUsage?,
+    /**
+     * 图片疑似未被模型接收：prompt tokens 远小于一张真实图片的计费量级
+     * （服务端静默剥掉图片内容的典型特征），此时模型输出必然是编造。
+     */
+    val imageSuspect: Boolean = false,
 )
 
 object AiClient {
@@ -94,6 +99,7 @@ object AiClient {
         imageBase64: String,
         systemPrompt: String? = null,
         reasoningEffort: String? = null,
+        imageKb: Int = 0,
     ): Result<AiAnalysis> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -140,7 +146,7 @@ object AiClient {
                 client.newCall(request).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     check(resp.isSuccessful) { "接口返回 HTTP ${resp.code}：${body.take(200)}" }
-                    extractAll(body)
+                    extractAll(body, imageKb)
                 }
             }
         }
@@ -198,7 +204,7 @@ object AiClient {
     )
 
     /** 从 chat/completions 响应中解析账单 + 原始内容 + 用量；识别失败时抛出带原因的异常 */
-    private fun extractAll(responseBody: String): AiAnalysis {
+    private fun extractAll(responseBody: String, imageKb: Int): AiAnalysis {
         val root = runCatching { json.parseToJsonElement(responseBody) }.getOrNull()
             ?: throw IllegalStateException("AI 返回的不是 JSON：${responseBody.take(150)}")
 
@@ -213,6 +219,9 @@ object AiClient {
                 )
             }
         }
+        // 用量异常检测：一张 ≥40KB 的截图被真实处理后，prompt tokens 至少要包含
+        // 数百到上千的图片 token；若总数仍然很小，说明服务端把图片剥掉了（纯文本回答 → 必然编造）
+        val imageSuspect = usage != null && imageKb >= 40 && usage.promptTokens < 1000
 
         val content = (root as? JsonObject)
             ?.get("choices")?.let { json.decodeFromJsonElement(kotlinx.serialization.json.JsonArray.serializer(), it) }
@@ -284,6 +293,7 @@ object AiClient {
             ),
             rawContent = content,
             usage = usage,
+            imageSuspect = imageSuspect,
         )
     }
 }
