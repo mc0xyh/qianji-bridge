@@ -130,7 +130,7 @@ fun EditBillSheet(
                 GlassCard(insideMargin = PaddingValues(16.dp)) {
                     TextField(
                         state = moneyState,
-                        label = "金额（¥）",
+                        label = "金额",
                         useLabelAsPlaceholder = false,
                         lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -151,10 +151,10 @@ fun EditBillSheet(
             item(key = "detailTitle") { SmallTitle(text = "明细", insideMargin = PaddingValues(4.dp, 8.dp)) }
             item(key = "detailCard") {
                 GlassCard {
-                    Field(state = timeState, label = "时间（yyyy-MM-dd HH:mm:ss，可空=当前时间）")
+                    Field(state = timeState, label = "时间", hint = "格式 yyyy-MM-dd HH:mm:ss，留空为当前时间")
                     Field(state = remarkState, label = "备注")
-                    Field(state = cateState, label = "分类（如：餐饮 或 三餐/::/午餐）")
-                    Field(state = bookState, label = "账本（可空）")
+                    Field(state = cateState, label = "分类", hint = "如：餐饮；一二级用 三餐/::/午餐 分隔")
+                    Field(state = bookState, label = "账本")
                 }
             }
 
@@ -164,20 +164,20 @@ fun EditBillSheet(
                     GlassCard {
                         Field(state = accountState, label = "转出账户")
                         Field(state = account2State, label = "转入账户")
-                        Field(state = feeState, label = "手续费（可空）", keyboardType = KeyboardType.Decimal)
+                        Field(state = feeState, label = "手续费", keyboardType = KeyboardType.Decimal)
                     }
                 }
             } else {
                 item(key = "accountCard") {
                     GlassCard {
-                        Field(state = accountState, label = "资产账户（如：微信，可空）")
+                        Field(state = accountState, label = "资产账户")
                     }
                 }
             }
 
             item(key = "tagsCard") {
                 GlassCard {
-                    Field(state = tagsState, label = "标签，逗号分隔（需已存在于钱迹）")
+                    Field(state = tagsState, label = "标签", hint = "逗号分隔；需已存在于钱迹，否则记账会被拒绝")
                 }
             }
 
@@ -264,15 +264,26 @@ private fun Field(
     state: TextFieldState,
     label: String,
     keyboardType: KeyboardType = KeyboardType.Text,
+    hint: String? = null,
 ) {
-    TextField(
-        state = state,
-        label = label,
-        useLabelAsPlaceholder = false,
-        lineLimits = TextFieldLineLimits.SingleLine,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-    )
+    Column {
+        TextField(
+            state = state,
+            label = label,
+            useLabelAsPlaceholder = false,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+        )
+        if (hint != null) {
+            Text(
+                text = hint,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+    }
 }

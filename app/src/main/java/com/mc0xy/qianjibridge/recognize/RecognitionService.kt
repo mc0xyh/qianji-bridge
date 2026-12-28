@@ -57,6 +57,7 @@ class RecognitionService : Service() {
             progress = null,
             ongoing = true,
             editRecordId = null,
+            chip = "准备中",
         )
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIF_ID, start, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
@@ -68,7 +69,7 @@ class RecognitionService : Service() {
         val recordId = UUID.randomUUID().toString()
         scope.launch {
             try {
-                update("正在读取图片…", 5, ongoing = true)
+                update("正在读取图片…", 5, ongoing = true, chip = "读取中")
                 if (!file.exists() || file.length() <= 0L) {
                     throw IllegalStateException("分享的图片缓存不存在，请重试分享")
                 }
@@ -82,7 +83,7 @@ class RecognitionService : Service() {
                     throw IllegalStateException("尚未完成 AI 配置，请先打开应用设置")
                 }
 
-                update("AI 正在分析账单…", 35, ongoing = true)
+                update("AI 正在分析账单…", 35, ongoing = true, chip = "识别中")
                 val raw = AiClient.analyzeBill(
                     settings.baseUrl,
                     settings.apiKey,
@@ -110,7 +111,7 @@ class RecognitionService : Service() {
                     ),
                 )
 
-                update("正在发送到钱迹…", 85, ongoing = true)
+                update("正在发送到钱迹…", 85, ongoing = true, chip = "发送中")
                 if (settings.autoSend) {
                     val sent = QianjiDeeplink.send(this@RecognitionService, deeplink)
                     updateRecord(recordId, bill, deeplink, thumbPath, if (sent) RecordStatus.SENT else RecordStatus.FAILED,
@@ -119,6 +120,7 @@ class RecognitionService : Service() {
                         finishNotification(
                             title = "已发送到钱迹",
                             text = "¥${bill.money}　${bill.catename.orEmpty()}",
+                            chip = "已完成",
                             editRecordId = null,
                         )
                     } else {
@@ -128,6 +130,7 @@ class RecognitionService : Service() {
                     finishNotification(
                         title = "识别完成，待确认",
                         text = "¥${bill.money}　${bill.catename.orEmpty()} · 点击手动编辑",
+                        chip = "待确认",
                         editRecordId = recordId,
                     )
                     startActivity(
@@ -152,6 +155,7 @@ class RecognitionService : Service() {
                 finishNotification(
                     title = "识别失败",
                     text = (e.message ?: "未知错误") + " · 点击手动编辑",
+                    chip = "失败",
                     editRecordId = recordId,
                 )
             } finally {
@@ -185,18 +189,19 @@ class RecognitionService : Service() {
         super.onDestroy()
     }
 
-    private fun update(text: String, progress: Int, ongoing: Boolean) {
+    private fun update(text: String, progress: Int, ongoing: Boolean, chip: String) {
         notifyInternal(
             title = "正在识别账单…",
             text = text,
             progress = progress,
             ongoing = ongoing,
             editRecordId = null,
+            chip = chip,
         )
     }
 
-    private fun finishNotification(title: String, text: String, editRecordId: String?) {
-        notifyInternal(title = title, text = text, progress = 100, ongoing = false, editRecordId = editRecordId)
+    private fun finishNotification(title: String, text: String, chip: String, editRecordId: String?) {
+        notifyInternal(title = title, text = text, progress = 100, ongoing = false, editRecordId = editRecordId, chip = chip)
     }
 
     private fun notifyInternal(
@@ -205,9 +210,10 @@ class RecognitionService : Service() {
         progress: Int?,
         ongoing: Boolean,
         editRecordId: String?,
+        chip: String?,
     ) {
         runCatching {
-            NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification(title, text, progress, ongoing, editRecordId))
+            NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification(title, text, progress, ongoing, editRecordId, chip))
         }
     }
 
@@ -217,6 +223,7 @@ class RecognitionService : Service() {
         progress: Int?,
         ongoing: Boolean,
         editRecordId: String?,
+        chip: String?,
     ): Notification {
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
@@ -236,7 +243,8 @@ class RecognitionService : Service() {
         if (Build.VERSION.SDK_INT >= 36) {
             // Live Update 促升：Android 16+ 状态栏/锁屏实时卡片
             builder.setRequestPromotedOngoing(true)
-            builder.setShortCriticalText(title.take(6))
+            // 状态条状标签：用阶段短文本承载关键状态（≤7 字符完整显示）
+            builder.setShortCriticalText(chip ?: title.take(6))
         }
         editRecordId?.let { id ->
             val pi = PendingIntent.getActivity(
