@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mc0xy.qianjibridge.ui.pages.AccountMappingPage
 import com.mc0xy.qianjibridge.ui.pages.CategoryMappingPage
-import com.mc0xy.qianjibridge.ui.pages.EditBillSheet
+import com.mc0xy.qianjibridge.ui.pages.EditBillPage
 import com.mc0xy.qianjibridge.ui.pages.HistoryPage
 import com.mc0xy.qianjibridge.ui.pages.SettingsPage
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -39,18 +39,19 @@ sealed interface Screen {
     data object Main : Screen
     data object Mapping : Screen
     data object Accounts : Screen
+    data class Edit(val recordId: String) : Screen
 }
 
 @Composable
 fun AppRoot(startEditRecordId: String?) {
-    var screen by remember { mutableStateOf<Screen>(Screen.Main) }
-    // null=关闭；""=新建账单；非空=编辑对应历史记录
-    var editRecordId by remember { mutableStateOf<String?>(if (startEditRecordId != null) startEditRecordId else null) }
+    var screen by remember {
+        mutableStateOf<Screen>(
+            if (startEditRecordId != null) Screen.Edit(startEditRecordId) else Screen.Main,
+        )
+    }
     val pop: () -> Unit = { screen = Screen.Main }
 
-    BackHandler(enabled = screen != Screen.Main || editRecordId != null) {
-        if (editRecordId != null) editRecordId = null else screen = Screen.Main
-    }
+    BackHandler(enabled = screen != Screen.Main) { screen = Screen.Main }
 
     AnimatedContent(
         targetState = screen,
@@ -67,12 +68,11 @@ fun AppRoot(startEditRecordId: String?) {
     ) { s ->
         when (s) {
             Screen.Main -> MainScreen(
-                editRecordId = editRecordId,
-                onEditHistory = { editRecordId = it.id },
-                onNewEdit = { editRecordId = "" },
-                onCloseEdit = { editRecordId = null },
+                onEditHistory = { screen = Screen.Edit(it.id) },
+                onNewEdit = { screen = Screen.Edit("") },
                 onNavigate = { screen = it },
             )
+            is Screen.Edit -> EditBillPage(recordId = s.recordId, onBack = pop)
             Screen.Mapping -> CategoryMappingPage(onBack = pop)
             Screen.Accounts -> AccountMappingPage(onBack = pop)
         }
@@ -81,10 +81,8 @@ fun AppRoot(startEditRecordId: String?) {
 
 @Composable
 private fun MainScreen(
-    editRecordId: String?,
     onEditHistory: (com.mc0xy.qianjibridge.data.HistoryRecord) -> Unit,
     onNewEdit: () -> Unit,
-    onCloseEdit: () -> Unit,
     onNavigate: (Screen) -> Unit,
 ) {
     var tab by remember { mutableIntStateOf(0) }
@@ -133,7 +131,6 @@ private fun MainScreen(
                     HistoryPage(
                         topPadding = innerPadding.calculateTopPadding(),
                         scrollBehavior = scrollBehavior,
-                        refreshKey = editRecordId,
                         onEdit = onEditHistory,
                     )
                 } else {
@@ -147,14 +144,5 @@ private fun MainScreen(
                 }
             }
         }
-
-        // 编辑账单 Sheet（弹层需位于 Scaffold 内容树内）
-        EditBillSheet(
-            show = editRecordId != null,
-            recordId = editRecordId,
-            backdrop = backdrop,
-            onDismiss = onCloseEdit,
-            onSent = onCloseEdit,
-        )
     }
 }

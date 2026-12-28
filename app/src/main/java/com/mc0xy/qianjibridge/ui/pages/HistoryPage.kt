@@ -49,12 +49,16 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 fun HistoryPage(
     topPadding: Dp,
     scrollBehavior: ScrollBehavior,
-    refreshKey: String?,
     onEdit: (HistoryRecord) -> Unit,
 ) {
     val context = LocalContext.current
-    val records by produceState(emptyList<HistoryRecord>(), refreshKey) {
-        value = HistoryStore.list(context)
+    val records by produceState(emptyList<HistoryRecord>()) {
+        // 存在「识别中」记录时每 2 秒轮询，识别完成后自动停止
+        while (true) {
+            value = HistoryStore.list(context)
+            if (value.none { it.status == RecordStatus.PROCESSING }) break
+            kotlinx.coroutines.delay(2000)
+        }
     }
 
     if (records.isEmpty()) {
@@ -86,9 +90,10 @@ fun HistoryPage(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(records, key = { it.id }) { record ->
+            // 识别中的记录不可点入编辑（还没有账单数据）
             HistoryCard(
                 record = record,
-                onClick = { onEdit(record) },
+                onClick = if (record.status == RecordStatus.PROCESSING) ({}) else ({ onEdit(record) }),
                 modifier = Modifier.animateItem(),
             )
         }
@@ -104,8 +109,10 @@ private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit, modifier: Mo
     val (statusText, statusColor) = when (record.status) {
         RecordStatus.SENT -> "已发送" to Color(AppColors.SUCCESS)
         RecordStatus.PENDING -> "待确认" to Color(AppColors.WARNING)
+        RecordStatus.PROCESSING -> "识别中" to MiuixTheme.colorScheme.primary
         else -> "失败" to colors.error
     }
+    val processing = record.status == RecordStatus.PROCESSING
 
     Card(
         modifier = modifier,
@@ -125,7 +132,7 @@ private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit, modifier: Mo
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "¥${record.bill.money.ifBlank { "--" }}　${record.bill.catename ?: ""}",
+                    text = if (processing) "正在识别这张图片…" else "¥${record.bill.money.ifBlank { "--" }}　${record.bill.catename ?: ""}",
                     style = MiuixTheme.textStyles.title3,
                 )
                 Spacer(Modifier.height(2.dp))

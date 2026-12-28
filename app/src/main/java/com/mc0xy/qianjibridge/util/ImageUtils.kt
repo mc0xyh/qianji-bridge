@@ -11,6 +11,17 @@ import java.io.FileInputStream
 import kotlin.math.max
 import kotlin.math.min
 
+/** 压缩后的图片载荷：base64 连同实际尺寸/大小，用于记录传输证据 */
+data class LoadedImage(
+    val base64: String,
+    val width: Int,
+    val height: Int,
+    val jpegBytes: Int,
+) {
+    /** 实际发送的 KB 数（base64 解码后的字节近似值） */
+    val kb: Int get() = (jpegBytes + 1023) / 1024
+}
+
 object ImageUtils {
 
     /**
@@ -36,14 +47,32 @@ object ImageUtils {
             throw IllegalStateException("图片读取失败：${e.message ?: e.javaClass.simpleName}", e)
         }
 
-    /** 读取本地图片并压缩为 base64 JPEG，供 AI 视觉接口使用；失败抛异常并带原因 */
-    fun loadBase64Jpeg(file: File, maxDim: Int = 1024, quality: Int = 82): String {
-        val bitmap = decodeScaled(file, maxDim)
+    /**
+     * 读取本地图片并压缩为 base64 JPEG，供 AI 视觉接口使用。
+     * 压缩策略按【面积】而非单边缩放：账单/聊天截图多为纵向长图，
+     * 若按单边 1024 缩放，宽度会只剩 ~500px，文字小到模型看不清而开始编造。
+     * 面积上限 1.35M 像素 + 单边上限 1568（主流视觉模型高细节阈值），保证文字可读。
+     * 失败抛异常并带原因。
+     */
+    fun loadBase64Jpeg(
+        file: File,
+        maxArea: Int = 1_350_000,
+        maxDim: Int = 1568,
+        quality: Int = 85,
+    ): LoadedImage {
+        val bitmap = decodeForVision(file, maxArea, maxDim)
             ?: throw IllegalStateException("图片解码失败（格式不受支持或文件已损坏）")
         val bos = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, quality, bos)
+        val w = bitmap.width
+        val h = bitmap.height
         bitmap.recycle()
-        return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+        return LoadedImage(
+            base64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP),
+            width = w,
+            height = h,
+            jpegBytes = bos.size(),
+        )
     }
 
     /** 保存小尺寸缩略图到目标目录，返回文件路径；用于历史记录展示（可选步骤，失败返回 null） */
@@ -67,6 +96,49 @@ object ImageUtils {
         }
     }
 
+    /** 视觉识别用解码：粗采样 + 精确缩放双阶段，最终满足面积与单边上限 */
+    private fun decodeForVision(file: File, maxArea: Int, maxDim: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        FileInputStream(file).use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+        // 粗采样：步进 2 直到预估面积进入上限
+        var sample = 1
+        var w = bounds.outWidth
+        var h = bounds.outHeight
+        while ((w / 2) * (h / 2) > maxArea) {
+            sample *= 2
+            w /= 2
+            h /= 2
+        }
+
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var bitmap = FileInputStream(file).use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: return@runCatching null
+
+        // 精确缩放：面积与单边双约束
+        var scale = 1f
+        val area = bitmap.width.toLong() * bitmap.height
+        if (area > maxArea) scale = kotlin.math.sqrt(maxArea.toDouble() / area).toFloat()
+        val maxSide = max(bitmap.width, bitmap.height)
+        if (maxSide * scale > maxDim) scale = min(scale, maxDim.toFloat() / maxSide)
+        if (scale < 1f) {
+            val scaled = Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+            if (scaled != bitmap) bitmap.recycle()
+            bitmap = scaled
+        }
+        bitmap
+    }.getOrNull()
+
     private fun decodeScaled(file: File, maxDim: Int): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         FileInputStream(file).use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -83,7 +155,7 @@ object ImageUtils {
 
         val options = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         var bitmap = FileInputStream(file).use {
             BitmapFactory.decodeStream(it, null, options)

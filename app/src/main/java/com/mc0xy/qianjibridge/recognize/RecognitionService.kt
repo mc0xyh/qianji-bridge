@@ -69,14 +69,38 @@ class RecognitionService : Service() {
         val recordId = UUID.randomUUID().toString()
         scope.launch {
             try {
+                // 清理上次识别被杀留下的孤儿「识别中」记录
+                HistoryStore.failAllProcessing(this@RecognitionService, "识别中断（应用被结束）")
                 update("正在读取图片…", 5, ongoing = true, chip = "读取中")
                 if (!file.exists() || file.length() <= 0L) {
                     throw IllegalStateException("分享的图片缓存不存在，请重试分享")
                 }
+                // 识别开始即进入历史（识别中状态），随进度实时更新
+                HistoryStore.add(
+                    this@RecognitionService,
+                    HistoryRecord(
+                        id = recordId,
+                        createdAt = System.currentTimeMillis(),
+                        bill = Bill(),
+                        status = RecordStatus.PROCESSING,
+                        detail = "正在识别…",
+                    ),
+                )
                 val thumbPath = withContext(Dispatchers.IO) {
                     ImageUtils.saveThumbnail(file, File(filesDir, "thumbs"), recordId)
                 }
-                val base64 = withContext(Dispatchers.IO) { ImageUtils.loadBase64Jpeg(file) }
+                val image = withContext(Dispatchers.IO) { ImageUtils.loadBase64Jpeg(file) }
+                HistoryStore.add(
+                    this@RecognitionService,
+                    HistoryRecord(
+                        id = recordId,
+                        createdAt = System.currentTimeMillis(),
+                        thumbPath = thumbPath,
+                        bill = Bill(),
+                        status = RecordStatus.PROCESSING,
+                        detail = "AI 分析中 · 图片 ${image.kb}KB ${image.width}×${image.height} 已发送",
+                    ),
+                )
 
                 val settings = SettingsStore.load(this@RecognitionService)
                 if (settings.apiKey.isBlank() || settings.baseUrl.isBlank() || settings.model.isBlank()) {
@@ -84,14 +108,15 @@ class RecognitionService : Service() {
                 }
 
                 update("AI 正在分析账单…", 35, ongoing = true, chip = "识别中")
-                val raw = AiClient.analyzeBill(
+                val analysis = AiClient.analyzeBill(
                     settings.baseUrl,
                     settings.apiKey,
                     settings.model,
-                    base64,
+                    image.base64,
                     systemPrompt = AiClient.buildSystemPrompt(settings),
                     reasoningEffort = settings.reasoningEffort.ifBlank { null },
                 ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
+                val raw = analysis.bill
 
                 val bill = finalizeBill(raw, settings)
                 val errors = QianjiDeeplink.validate(bill)
@@ -108,6 +133,8 @@ class RecognitionService : Service() {
                         deeplink = deeplink,
                         status = RecordStatus.PENDING,
                         detail = "识别完成",
+                        rawResponse = analysis.rawContent,
+                        usage = analysis.usage,
                     ),
                 )
 
@@ -115,7 +142,8 @@ class RecognitionService : Service() {
                 if (settings.autoSend) {
                     val sent = QianjiDeeplink.send(this@RecognitionService, deeplink)
                     updateRecord(recordId, bill, deeplink, thumbPath, if (sent) RecordStatus.SENT else RecordStatus.FAILED,
-                        if (sent) "" else "唤起钱迹失败，请确认已安装并登录钱迹")
+                        if (sent) "" else "唤起钱迹失败，请确认已安装并登录钱迹",
+                        analysis.rawContent, analysis.usage)
                     if (sent) {
                         finishNotification(
                             title = "已发送到钱迹",
@@ -171,7 +199,14 @@ class RecognitionService : Service() {
     }
 
     private suspend fun updateRecord(
-        id: String, bill: Bill, deeplink: String, thumbPath: String?, status: Int, detail: String,
+        id: String,
+        bill: Bill,
+        deeplink: String,
+        thumbPath: String?,
+        status: Int,
+        detail: String,
+        rawResponse: String = "",
+        usage: com.mc0xy.qianjibridge.data.TokenUsage? = null,
     ) {
         HistoryStore.update(
             this@RecognitionService,
@@ -183,6 +218,8 @@ class RecognitionService : Service() {
                 deeplink = deeplink,
                 status = status,
                 detail = detail,
+                rawResponse = rawResponse,
+                usage = usage,
             ),
         )
     }

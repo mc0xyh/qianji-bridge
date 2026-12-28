@@ -13,10 +13,19 @@ import java.io.File
 
 /** 历史记录状态 */
 object RecordStatus {
-    const val SENT = 0      // 已发送给钱迹
-    const val FAILED = 1    // 识别或发送失败
-    const val PENDING = 2   // 待人工确认
+    const val SENT = 0        // 已发送给钱迹
+    const val FAILED = 1      // 识别或发送失败
+    const val PENDING = 2     // 待人工确认
+    const val PROCESSING = 3  // 识别进行中（分享后即建卡，随进度更新）
 }
+
+/** AI 调用 token 用量（OpenAI 兼容 usage 字段） */
+@Serializable
+data class TokenUsage(
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val totalTokens: Int = 0,
+)
 
 @Serializable
 data class HistoryRecord(
@@ -27,6 +36,10 @@ data class HistoryRecord(
     val deeplink: String = "",
     val status: Int = RecordStatus.FAILED,
     val detail: String = "",
+    /** AI 原始返回内容（识别类记录保留，手动记账为空） */
+    val rawResponse: String = "",
+    /** 本次 AI 调用的 token 用量 */
+    val usage: TokenUsage? = null,
 )
 
 object HistoryStore {
@@ -71,5 +84,28 @@ object HistoryStore {
         write(context, list.take(MAX_RECORDS))
     }
 
+    /** 删除指定记录 */
+    suspend fun remove(context: Context, id: String) = mutex.withLock {
+        val list = read(context).toMutableList()
+        list.removeAll { it.id == id }
+        write(context, list)
+    }
+
     suspend fun clear(context: Context) = mutex.withLock { write(context, emptyList()) }
+
+    /**
+     * 把所有 PROCESSING 记录标记为失败（识别中断）。
+     * 同一时刻只应有一个识别任务，服务启动时调用可清理上次被杀留下的孤儿记录。
+     */
+    suspend fun failAllProcessing(context: Context, reason: String = "识别中断") = mutex.withLock {
+        val list = read(context).toMutableList()
+        var changed = false
+        for (i in list.indices) {
+            if (list[i].status == RecordStatus.PROCESSING) {
+                list[i] = list[i].copy(status = RecordStatus.FAILED, detail = reason)
+                changed = true
+            }
+        }
+        if (changed) write(context, list)
+    }
 }

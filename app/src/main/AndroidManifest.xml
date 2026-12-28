@@ -46,6 +46,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:theme="@style/Theme.QianjiBridge.Translucent"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

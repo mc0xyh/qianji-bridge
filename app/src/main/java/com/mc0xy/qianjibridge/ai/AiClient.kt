@@ -1,6 +1,7 @@
 package com.mc0xy.qianjibridge.ai
 
 import com.mc0xy.qianjibridge.data.AppSettings
+import com.mc0xy.qianjibridge.data.TokenUsage
 import com.mc0xy.qianjibridge.qianji.Bill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,6 +34,15 @@ data class AiExtraction(
     @SerialName("accountname2") val accountName2: String? = null,
     val coupon: JsonElement? = null,
     val tags: List<String> = emptyList(),
+    /** 模型判定图片不是账单时输出的错误标记 */
+    val error: String? = null,
+)
+
+/** AI 分析完整结果：账单 + 原始返回 + token 用量 */
+data class AiAnalysis(
+    val bill: Bill,
+    val rawContent: String,
+    val usage: com.mc0xy.qianjibridge.data.TokenUsage?,
 )
 
 object AiClient {
@@ -45,17 +55,19 @@ object AiClient {
         .build()
 
     private val PROMPT = """
-        你是记账信息提取助手。请分析这张图片（可能是支付/收款截图、账单明细、购物小票或转账记录），提取账单信息。
+        你是记账信息提取助手。请仔细查看这张图片（可能是支付/收款截图、账单明细、购物小票或转账记录），提取账单信息。
         只输出一个 JSON 对象，不要输出任何其他文字、解释或 markdown 代码块标记。格式：
         {"type":"expense|income|transfer|repayment|reimburse","money":金额数字,"time":"yyyy-MM-dd HH:mm:ss 或 null","remark":"简短备注","catename":"分类","accountname":"支付账户","accountname2":"转入账户（仅转账）","coupon":优惠抵扣金额或 null,"tags":["标签"]}
         规则：
+        0. 防编造（最重要）：只提取图片中【真实可见】的信息。图中不存在或看不清的字段一律输出 null，严禁根据常识猜测或编造金额、商户、时间、分类。宁可留空，不可编造。
+        0.1 若图片不是支付/收款/账单/转账/小票类截图，输出 {"error":"not_bill"}，其余字段全为 null。
         1. type：普通消费=expense，收入/收款=income，转账=transfer，信用卡还款=repayment，报销=reimburse。
-        2. money 必须是纯数字（不含货币符号和千分位逗号），这是最重要的字段；如果图片中完全无法确定金额，输出 null。
-        3. time 为交易时间，无法确定时为 null。
-        4. catename 给出一个常见分类建议（如：餐饮、交通、购物、咖啡、话费、房租、工资、红包、日用）。catename 支持一二级分类，一二级之间用 /::/ 分隔（如 三餐/::/午餐）；若下方给出了分类清单，必须从清单中原样选择（保持清单原文格式，可能是一级或一二级）。
-        5. accountname 为支付渠道（如：微信、支付宝、银行卡），不确定时为 null。
+        2. money 必须是图片中实际显示的金额数字（去掉货币符号和千分位逗号），这是最重要的字段；图片中完全没有金额时输出 null。
+        3. time 为图片中显示的交易时间，原图没有时间时输出 null，不要用当前时间代替。
+        4. catename 按图片中的消费内容给出分类建议（如：餐饮、交通、购物、咖啡、话费、房租、工资、红包、日用）。catename 支持一二级分类，一二级之间用 /::/ 分隔（如 三餐/::/午餐）；若下方给出了分类清单，必须从清单中原样选择（保持清单原文格式，可能是一级或一二级）。
+        5. accountname 为图片中显示的支付渠道（如：微信支付、支付宝、某银行），图片没显示时为 null。
         6. coupon 为优惠抵扣金额（红包/满减/折扣实际抵掉的金额），必须是纯数字，图片中没有优惠信息时为 null。若图片同时显示原价与实付价，money 取实付价、coupon 取抵扣差额。
-        7. tags 为空数组或合理的标签建议。
+        7. tags 恒为空数组。
     """.trimIndent()
 
     /** 组装 system prompt：用户自定义优先，否则内置默认；并注入可选分类/账户清单约束 */
@@ -74,7 +86,7 @@ object AiClient {
         return base + extra
     }
 
-    /** 调用 OpenAI 兼容接口做图片识别，返回 Bill */
+    /** 调用 OpenAI 兼容接口做图片识别，返回账单 + 原始返回 + 用量 */
     suspend fun analyzeBill(
         baseUrl: String,
         apiKey: String,
@@ -82,13 +94,15 @@ object AiClient {
         imageBase64: String,
         systemPrompt: String? = null,
         reasoningEffort: String? = null,
-    ): Result<Bill> =
+    ): Result<AiAnalysis> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val payload = buildJsonObject {
                     put("model", model)
-                    put("temperature", 0.1)
-                    if (!reasoningEffort.isNullOrBlank()) {
+                    // 推理模型（reasoning_effort 非空）通常不接受自定义 temperature，避免 400
+                    if (reasoningEffort.isNullOrBlank()) {
+                        put("temperature", 0.1)
+                    } else {
                         put("reasoning_effort", reasoningEffort)
                     }
                     put("messages", buildJsonArray {
@@ -126,9 +140,7 @@ object AiClient {
                 client.newCall(request).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     check(resp.isSuccessful) { "接口返回 HTTP ${resp.code}：${body.take(200)}" }
-                    val bill = extractBill(body)
-                    check(bill != null) { "未能从回复中解析出金额" }
-                    bill
+                    extractAll(body)
                 }
             }
         }
@@ -178,9 +190,30 @@ object AiClient {
 
     private fun normalizeBaseUrl(baseUrl: String): String = baseUrl.trim().trimEnd('/')
 
-    /** 从 chat/completions 响应中解析账单 */
-    private fun extractBill(responseBody: String): Bill? {
-        val root = runCatching { json.parseToJsonElement(responseBody) }.getOrNull() ?: return null
+    /** 模型回复中表示"看不到图片"的典型措辞——出现即判定视觉链路失败而非账单问题 */
+    private val CANNOT_SEE_IMAGE_MARKERS = listOf(
+        "无法查看图片", "看不到图片", "无法查看图像", "无法识别图片", "无法分析图片",
+        "无法查看您上传的图片", "cannot see", "can't see", "unable to view", "no image",
+        "cannot view images", "don't have the ability to view",
+    )
+
+    /** 从 chat/completions 响应中解析账单 + 原始内容 + 用量；识别失败时抛出带原因的异常 */
+    private fun extractAll(responseBody: String): AiAnalysis {
+        val root = runCatching { json.parseToJsonElement(responseBody) }.getOrNull()
+            ?: throw IllegalStateException("AI 返回的不是 JSON：${responseBody.take(150)}")
+
+        // token 用量（OpenAI 兼容 usage 字段，缺失时为 null）
+        val usage = (root as? JsonObject)?.get("usage")?.let { u ->
+            (u as? JsonObject)?.let { o ->
+                fun int(key: String) = ((o[key] as? JsonPrimitive)?.content)?.toIntOrNull() ?: 0
+                TokenUsage(
+                    promptTokens = int("prompt_tokens"),
+                    completionTokens = int("completion_tokens"),
+                    totalTokens = int("total_tokens"),
+                )
+            }
+        }
+
         val content = (root as? JsonObject)
             ?.get("choices")?.let { json.decodeFromJsonElement(kotlinx.serialization.json.JsonArray.serializer(), it) }
             ?.firstOrNull()?.let { it as? JsonObject }
@@ -193,20 +226,36 @@ object AiClient {
                             .joinToString("\n")
                     else -> null
                 }
-            } ?: return null
+            } ?: throw IllegalStateException("AI 响应缺少消息内容：${responseBody.take(150)}")
+
+        // 模型自述看不到图：多半是所选模型不支持视觉输入（服务端静默忽略图片）
+        val lower = content.lowercase()
+        CANNOT_SEE_IMAGE_MARKERS.firstOrNull { lower.contains(it) }?.let {
+            throw IllegalStateException("AI 表示无法看到图片（所选模型可能不支持视觉输入，请换视觉模型）：${content.take(120)}")
+        }
 
         // 提取首个 { 到最后一个 } 之间的 JSON
         val start = content.indexOf('{')
         val end = content.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
+        if (start < 0 || end <= start) {
+            throw IllegalStateException("AI 未返回 JSON：${content.take(150)}")
+        }
         val extraction = runCatching {
             json.decodeFromString(AiExtraction.serializer(), content.substring(start, end + 1))
-        }.getOrNull() ?: return null
+        }.getOrElse { throw IllegalStateException("AI 返回 JSON 解析失败：${content.take(150)}") }
+
+        // 模型判定图片不是账单：明确报错而不是瞎猜
+        extraction.error?.trim()?.takeIf { it.isNotEmpty() }?.let { err ->
+            throw IllegalStateException(
+                if (err.equals("not_bill", ignoreCase = true)) "图片不是账单/支付截图，已取消识别"
+                else "AI 拒绝识别：$err",
+            )
+        }
 
         val money = extraction.money?.let { el ->
             (el as? JsonPrimitive)?.content?.trim()?.replace(",", "")?.takeIf { it.toDoubleOrNull() != null }
                 ?.let { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() }
-        } ?: return null
+        } ?: throw IllegalStateException("AI 未在图片中识别出明确金额，已取消（不会编造数据）")
 
         val type = when (extraction.type?.lowercase()) {
             "income", "收入" -> Bill.TYPE_INCOME
@@ -221,16 +270,20 @@ object AiClient {
                 ?.let { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() }
         }
 
-        return Bill(
-            type = type,
-            money = money,
-            time = extraction.time?.trim()?.takeIf { it.isNotEmpty() },
-            remark = extraction.remark?.trim()?.takeIf { it.isNotEmpty() },
-            catename = extraction.catename?.trim()?.takeIf { it.isNotEmpty() },
-            accountname = extraction.accountname?.trim()?.takeIf { it.isNotEmpty() },
-            accountname2 = extraction.accountName2?.trim()?.takeIf { it.isNotEmpty() },
-            coupon = coupon,
-            tags = extraction.tags.map { it.trim() }.filter { it.isNotEmpty() },
+        return AiAnalysis(
+            bill = Bill(
+                type = type,
+                money = money,
+                time = extraction.time?.trim()?.takeIf { it.isNotEmpty() },
+                remark = extraction.remark?.trim()?.takeIf { it.isNotEmpty() },
+                catename = extraction.catename?.trim()?.takeIf { it.isNotEmpty() },
+                accountname = extraction.accountname?.trim()?.takeIf { it.isNotEmpty() },
+                accountname2 = extraction.accountName2?.trim()?.takeIf { it.isNotEmpty() },
+                coupon = coupon,
+                tags = extraction.tags.map { it.trim() }.filter { it.isNotEmpty() },
+            ),
+            rawContent = content,
+            usage = usage,
         )
     }
 }

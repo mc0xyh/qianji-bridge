@@ -80,25 +80,35 @@ class ShareReceiveActivity : ComponentActivity() {
      * 关键：必须在 Activity 存活期间把图片拷贝到私有目录——
      * 发送方授予的临时 URI 读权限会随本 Activity 结束被回收，
      * 后台服务直接读原始 URI 会抛 SecurityException 导致“图片读取失败”。
+     * 拷贝在 IO 协程执行（大图不卡主线程），完成后立即 finish 回到发送方。
      */
     private fun dispatchBackground(uri: Uri) {
-        val local = try {
-            ImageUtils.copyToCache(this, uri)
-        } catch (e: IllegalStateException) {
-            // 拷贝失败：保留在前台，把真实原因展示给用户
-            startForegroundRecognition(uri, presetError = e.message)
-            return
+        // 拷贝期间给一个极轻的视觉反馈（通常几百毫秒，几乎一闪而过）
+        uiState.value = ShareUi(Phase.ANALYZING, "正在接收图片…")
+        setContent {
+            AppTheme {
+                uiState.value?.let { state -> ShareOverlay(state = state, onRetry = {}, onOpenApp = {}, onClose = {}) }
+            }
         }
-        RecognitionService.createChannel(this)
-        val service = Intent(this, RecognitionService::class.java)
-            .putExtra(RecognitionService.EXTRA_FILE, local.absolutePath)
-        if (Build.VERSION.SDK_INT >= 26) {
-            startForegroundService(service)
-        } else {
-            startService(service)
+        lifecycleScope.launch {
+            val local = try {
+                withContext(Dispatchers.IO) { ImageUtils.copyToCache(this@ShareReceiveActivity, uri) }
+            } catch (e: IllegalStateException) {
+                // 拷贝失败：保留在前台，把真实原因展示给用户
+                startForegroundRecognition(uri, presetError = e.message)
+                return@launch
+            }
+            RecognitionService.createChannel(this@ShareReceiveActivity)
+            val service = Intent(this@ShareReceiveActivity, RecognitionService::class.java)
+                .putExtra(RecognitionService.EXTRA_FILE, local.absolutePath)
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(service)
+            } else {
+                startService(service)
+            }
+            // 立即切后台返回发送方，进度由通知与历史记录承载
+            finish()
         }
-        // 立即切后台，进度由通知承载
-        finish()
     }
 
     /** 前台兜底（无通知权限或拷贝失败时）：保留透明加载页流程 */
@@ -134,11 +144,33 @@ class ShareReceiveActivity : ComponentActivity() {
         val recordId = UUID.randomUUID().toString()
         lifecycleScope.launch {
             try {
+                HistoryStore.failAllProcessing(this@ShareReceiveActivity, "识别中断（应用被结束）")
+                HistoryStore.add(
+                    this@ShareReceiveActivity,
+                    HistoryRecord(
+                        id = recordId,
+                        createdAt = System.currentTimeMillis(),
+                        bill = Bill(),
+                        status = RecordStatus.PROCESSING,
+                        detail = "正在识别…",
+                    ),
+                )
                 val local = withContext(Dispatchers.IO) { ImageUtils.copyToCache(this@ShareReceiveActivity, uri) }
                 val thumbPath = withContext(Dispatchers.IO) {
                     ImageUtils.saveThumbnail(local, File(filesDir, "thumbs"), recordId)
                 }
-                val base64 = withContext(Dispatchers.IO) { ImageUtils.loadBase64Jpeg(local) }
+                val image = withContext(Dispatchers.IO) { ImageUtils.loadBase64Jpeg(local) }
+                HistoryStore.add(
+                    this@ShareReceiveActivity,
+                    HistoryRecord(
+                        id = recordId,
+                        createdAt = System.currentTimeMillis(),
+                        thumbPath = thumbPath,
+                        bill = Bill(),
+                        status = RecordStatus.PROCESSING,
+                        detail = "AI 分析中 · 图片 ${image.kb}KB ${image.width}×${image.height} 已发送",
+                    ),
+                )
 
                 val settings = SettingsStore.load(this@ShareReceiveActivity)
                 if (settings.apiKey.isBlank() || settings.baseUrl.isBlank() || settings.model.isBlank()) {
@@ -146,14 +178,15 @@ class ShareReceiveActivity : ComponentActivity() {
                 }
 
                 uiState.value = ShareUi(Phase.ANALYZING, "AI 正在分析账单…")
-                val raw = AiClient.analyzeBill(
+                val analysis = AiClient.analyzeBill(
                     settings.baseUrl,
                     settings.apiKey,
                     settings.model,
-                    base64,
+                    image.base64,
                     systemPrompt = AiClient.buildSystemPrompt(settings),
                     reasoningEffort = settings.reasoningEffort.ifBlank { null },
                 ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
+                val raw = analysis.bill
 
                 val bill = finalizeBill(raw, settings)
                 val errors = QianjiDeeplink.validate(bill)
@@ -170,6 +203,8 @@ class ShareReceiveActivity : ComponentActivity() {
                         deeplink = deeplink,
                         status = RecordStatus.PENDING,
                         detail = "识别完成",
+                        rawResponse = analysis.rawContent,
+                        usage = analysis.usage,
                     ),
                 )
 
@@ -185,6 +220,8 @@ class ShareReceiveActivity : ComponentActivity() {
                             deeplink = deeplink,
                             status = if (sent) RecordStatus.SENT else RecordStatus.FAILED,
                             detail = if (sent) "" else "唤起钱迹失败，请确认已安装并登录钱迹",
+                            rawResponse = analysis.rawContent,
+                            usage = analysis.usage,
                         ),
                     )
                     if (sent) {
