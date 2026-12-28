@@ -236,11 +236,12 @@ fun finalizeBill(raw: Bill, settings: AppSettings): Bill {
     }
     val matchedCate = match(settings.customCategories, raw.catename)
     val matchedAccount = match(settings.customAccounts, raw.accountname)
-    val defaultTags = settings.defaultTags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
+    // 默认不带标签：钱迹要求标签必须已存在，否则整笔记账被拒绝；
+    // AI 建议的标签不注入，仅在手动编辑页由用户显式填写
     return raw.copy(
         catename = matchedCate ?: raw.catename,
         bookname = raw.bookname ?: settings.defaultBook.takeIf { it.isNotBlank() },
         accountname = matchedAccount ?: raw.accountname ?: settings.defaultAccount.takeIf { it.isNotBlank() },
-        tags = (defaultTags + raw.tags).distinct(),
+        tags = emptyList(),
     )
 }

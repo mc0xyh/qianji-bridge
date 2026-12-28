@@ -21,7 +21,6 @@ data class AppSettings(
     val model: String = "",
     val defaultBook: String = "",
     val defaultAccount: String = "",
-    val defaultTags: String = "",
     val autoSend: Boolean = true,
     val showQianjiResult: Boolean = true,
     val visionOnly: Boolean = true,
@@ -45,7 +44,6 @@ object SettingsStore {
     private val KEY_MODEL = stringPreferencesKey("model")
     private val KEY_DEFAULT_BOOK = stringPreferencesKey("default_book")
     private val KEY_DEFAULT_ACCOUNT = stringPreferencesKey("default_account")
-    private val KEY_DEFAULT_TAGS = stringPreferencesKey("default_tags")
     private val KEY_AUTO_SEND = booleanPreferencesKey("auto_send")
     private val KEY_SHOW_RESULT = booleanPreferencesKey("show_result")
     private val KEY_VISION_ONLY = booleanPreferencesKey("vision_only")
@@ -68,7 +66,6 @@ object SettingsStore {
             model = p[KEY_MODEL].orEmpty(),
             defaultBook = p[KEY_DEFAULT_BOOK].orEmpty(),
             defaultAccount = p[KEY_DEFAULT_ACCOUNT].orEmpty(),
-            defaultTags = p[KEY_DEFAULT_TAGS].orEmpty(),
             autoSend = p[KEY_AUTO_SEND] ?: true,
             showQianjiResult = p[KEY_SHOW_RESULT] ?: true,
             visionOnly = p[KEY_VISION_ONLY] ?: true,
@@ -92,7 +89,6 @@ object SettingsStore {
     suspend fun setModel(context: Context, v: String) = context.dataStore.edit { it[KEY_MODEL] = v }
     suspend fun setDefaultBook(context: Context, v: String) = context.dataStore.edit { it[KEY_DEFAULT_BOOK] = v }
     suspend fun setDefaultAccount(context: Context, v: String) = context.dataStore.edit { it[KEY_DEFAULT_ACCOUNT] = v }
-    suspend fun setDefaultTags(context: Context, v: String) = context.dataStore.edit { it[KEY_DEFAULT_TAGS] = v }
     suspend fun setAutoSend(context: Context, v: Boolean) = context.dataStore.edit { it[KEY_AUTO_SEND] = v }
     suspend fun setShowQianjiResult(context: Context, v: Boolean) = context.dataStore.edit { it[KEY_SHOW_RESULT] = v }
     suspend fun setVisionOnly(context: Context, v: Boolean) = context.dataStore.edit { it[KEY_VISION_ONLY] = v }

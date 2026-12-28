@@ -88,7 +88,6 @@ fun SettingsPage(
                 "apiKey" -> SettingsStore.setApiKey(context, value)
                 "book" -> SettingsStore.setDefaultBook(context, value)
                 "account" -> SettingsStore.setDefaultAccount(context, value)
-                "tags" -> SettingsStore.setDefaultTags(context, value)
                 "prompt" -> SettingsStore.setCustomPrompt(context, value)
             }
             reload()
@@ -192,11 +191,6 @@ fun SettingsPage(
                     title = "默认资产",
                     summary = s.defaultAccount.ifBlank { "未设置（AI 识别的账户优先）" },
                     onClick = { editingField = "account" },
-                )
-                ArrowPreference(
-                    title = "默认标签",
-                    summary = s.defaultTags.ifBlank { "未设置" },
-                    onClick = { editingField = "tags" },
                 )
                 SwitchPreference(
                     checked = s.autoSend,
@@ -334,13 +328,6 @@ fun SettingsPage(
         show = editingField == "account",
         onDismiss = { editingField = null },
         onConfirm = { commit("account", it) },
-    )
-    SettingsEditDialog(
-        title = "默认标签",
-        initial = s.defaultTags,
-        show = editingField == "tags",
-        onDismiss = { editingField = null },
-        onConfirm = { commit("tags", it) },
     )
     SettingsEditDialog(
         title = "自定义 System Prompt",
