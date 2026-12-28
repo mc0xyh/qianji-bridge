@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,13 +42,14 @@ import kotlinx.coroutines.flow.debounce
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.layout.DialogMotion
@@ -178,10 +180,10 @@ fun DebouncedTextField(
     return state
 }
 
-/** 简单的返回按钮（Miuix Symbol 图标） */
+/** 返回按钮：GlassIconButton（在 Glass 顶栏内自动继承玻璃材质） */
 @Composable
 fun BackButton(onBack: () -> Unit) {
-    IconButton(onClick = onBack) {
+    GlassIconButton(onClick = onBack) {
         Icon(
             painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
             contentDescription = "返回",
@@ -270,7 +272,7 @@ fun SettingsEditDialog(
     }
 }
 
-/** 批量导入对话框：多行/逗号分隔文本 → 名称清单（去重、保序） */
+/** 批量导入对话框：多行/逗号分隔文本 → 名称清单（去重、保序），实时预览解析结果 */
 @Composable
 fun BulkImportDialog(
     title: String,
@@ -281,6 +283,17 @@ fun BulkImportDialog(
     onConfirm: (List<String>) -> Unit,
 ) {
     val draft = remember(show) { TextFieldState() }
+
+    // 实时解析预览：与「导入」按钮同一套分割规则
+    val parsed by remember(show) {
+        derivedStateOf {
+            draft.text.toString()
+                .split('\n', ',', '，', ';', '；', '、')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+    }
 
     OverlayDialog(
         title = title,
@@ -296,25 +309,29 @@ fun BulkImportDialog(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(vertical = 4.dp),
             )
-            TextField(
+            GlassTextField(
                 state = draft,
                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 10),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
             )
+            if (parsed.isNotEmpty()) {
+                Text(
+                    text = "将导入 ${parsed.size} 个名称：" + parsed.take(6).joinToString("、") +
+                        if (parsed.size > 6) " 等" else "",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 TextButton(
                     text = "导入",
                     onClick = {
-                        val names = draft.text.toString()
-                            .split('\n', ',', '，', ';', '；', '、')
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                            .distinct()
-                        if (names.isNotEmpty()) onConfirm(names)
+                        if (parsed.isNotEmpty()) onConfirm(parsed)
                         onDismiss()
                     },
                     modifier = Modifier.weight(1f),

@@ -36,7 +36,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -67,12 +67,13 @@ fun NameListEditorPage(
             )
         },
     ) { padding ->
+        // 额外下移避开顶栏渐进模糊带（band 为悬浮延伸，不计入 Scaffold padding）
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
                 .imePadding()
-                .padding(top = padding.calculateTopPadding()),
+                .padding(top = padding.calculateTopPadding() + 28.dp),
         ) {
             Text(
                 text = hint,
@@ -82,9 +83,10 @@ fun NameListEditorPage(
             )
             SectionTitle(text = "添加")
             Card(modifier = Modifier.padding(horizontal = 12.dp)) {
-                TextField(
+                GlassTextField(
                     state = inputState,
                     label = "名称（需与钱迹中完全一致）",
+                    useLabelAsPlaceholder = true,
                     lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -108,6 +110,14 @@ fun NameListEditorPage(
                         modifier = Modifier.weight(1f),
                     ) { Text("批量导入") }
                 }
+                Text(
+                    text = "「添加」逐个录入；「批量导入」粘贴整段文本，按换行/逗号/顿号自动拆分成多个名称，已有名称自动跳过。",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                )
             }
 
             SectionTitle(text = "已保存（${items.size}）")

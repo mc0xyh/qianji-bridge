@@ -162,7 +162,7 @@ fun EditBillPage(
                 .imePadding(),
             contentPadding = PaddingValues(
                 start = 12.dp, end = 12.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
+                top = innerPadding.calculateTopPadding() + 28.dp,
                 bottom = 32.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
