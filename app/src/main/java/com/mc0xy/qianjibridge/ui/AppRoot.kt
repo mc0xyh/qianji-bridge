@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -31,8 +32,13 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassTabRow
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.icon.symbol.Recent
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 sealed interface Screen {
@@ -96,6 +102,14 @@ private fun MainScreen(
         if (pagerState.currentPage != tab) tab = pagerState.currentPage
     }
 
+    // 历史/设置底部玻璃导航项（图标缓存为 ImageVector，按 miuix-components 规范）
+    val navigationItems = remember {
+        listOf(
+            GlassNavigationItem(MiuixIcons.Symbol.Recent.toImageVector(), "历史", "历史"),
+            GlassNavigationItem(MiuixIcons.Symbol.AppSettings.toImageVector(), "设置", "设置"),
+        )
+    }
+
     Scaffold(
         topBar = {
             GlassTopAppBar(
@@ -104,15 +118,17 @@ private fun MainScreen(
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
                 progressiveBlur = true,
-                bottomContent = {
-                    GlassTabRow(
-                        tabs = listOf("历史", "设置"),
-                        selectedIndex = tab,
-                        onSelect = { tab = it },
-                        backdrop = backdrop,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                },
+            )
+        },
+        bottomBar = {
+            GlassNavigationBar(
+                items = navigationItems,
+                selectedIndex = tab,
+                onSelect = { tab = it },
+                backdrop = backdrop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
             )
         },
     ) { innerPadding ->
@@ -130,12 +146,14 @@ private fun MainScreen(
                 if (page == 0) {
                     HistoryPage(
                         topPadding = innerPadding.calculateTopPadding(),
+                        bottomPadding = innerPadding.calculateBottomPadding(),
                         scrollBehavior = scrollBehavior,
                         onEdit = onEditHistory,
                     )
                 } else {
                     SettingsPage(
                         topPadding = innerPadding.calculateTopPadding(),
+                        bottomPadding = innerPadding.calculateBottomPadding(),
                         scrollBehavior = scrollBehavior,
                         backdrop = backdrop,
                         onNavigate = onNavigate,

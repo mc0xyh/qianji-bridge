@@ -54,6 +54,7 @@ private enum class PickerSheet { None, Provider, Model }
 @Composable
 fun SettingsPage(
     topPadding: Dp,
+    bottomPadding: Dp,
     scrollBehavior: ScrollBehavior,
     backdrop: Backdrop?,
     onNavigate: (Screen) -> Unit,
@@ -114,7 +115,7 @@ fun SettingsPage(
             .imePadding(),
         contentPadding = PaddingValues(
             start = 12.dp, end = 12.dp,
-            top = topPadding + 8.dp, bottom = 24.dp,
+            top = topPadding + 8.dp, bottom = 24.dp + bottomPadding,
         ),
     ) {
         item(key = "aiTitle") { SectionTitle(text = "AI 服务", modifier = Modifier.animateItem()) }

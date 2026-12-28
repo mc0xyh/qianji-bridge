@@ -49,6 +49,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 @Composable
 fun HistoryPage(
     topPadding: Dp,
+    bottomPadding: Dp,
     scrollBehavior: ScrollBehavior,
     onEdit: (HistoryRecord) -> Unit,
 ) {
@@ -86,7 +87,7 @@ fun HistoryPage(
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         contentPadding = PaddingValues(
             start = 12.dp, end = 12.dp,
-            top = topPadding + 8.dp, bottom = 24.dp,
+            top = topPadding + 8.dp, bottom = 24.dp + bottomPadding,
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
