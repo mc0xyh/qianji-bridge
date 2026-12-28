@@ -123,6 +123,27 @@ object AiClient {
             }
         }
 
+    /** 拉取服务商的模型列表：GET {baseUrl}/models（OpenAI 兼容） */
+    suspend fun fetchModels(baseUrl: String, apiKey: String): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url(normalizeBaseUrl(baseUrl) + "/models")
+                    .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    check(resp.isSuccessful) { "HTTP ${resp.code}" }
+                    val body = resp.body?.string().orEmpty()
+                    val root = json.parseToJsonElement(body) as? JsonObject
+                    val data = root?.get("data") as? kotlinx.serialization.json.JsonArray
+                    data?.mapNotNull { el ->
+                        ((el as? JsonObject)?.get("id") as? JsonPrimitive)?.content
+                    }.orEmpty().distinct().sorted()
+                }
+            }
+        }
+
     private fun normalizeBaseUrl(baseUrl: String): String = baseUrl.trim().trimEnd('/')
 
     /** 从 chat/completions 响应中解析账单 */

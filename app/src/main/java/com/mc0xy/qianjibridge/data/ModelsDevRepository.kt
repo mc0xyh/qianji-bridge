@@ -119,10 +119,17 @@ object ModelsDevRepository {
         }.sortedBy { it.name ?: it.id }
 
     /** lobehub 图标地址，models.dev 的 id 与 lobehub 图标 id 不一致时做映射 */
-    fun iconUrl(providerId: String): String {
-        val lobehubId = LOBEHUB_ID_MAP[providerId] ?: providerId
-        return "https://unpkg.com/@lobehub/icons-static-svg@latest/icons/$lobehubId.svg"
+    fun iconUrl(providerId: String): String = lobeHubIcon(providerId)
+
+    /** 模型图标：按模型 ID 关键词匹配 lobehub 图标，未命中回退到服务商图标 */
+    fun modelIconUrl(modelId: String, providerId: String): String {
+        val lower = modelId.lowercase()
+        val keywordHit = MODEL_ICON_KEYWORDS.firstOrNull { lower.contains(it.first) }?.second
+        return lobeHubIcon(keywordHit ?: LOBEHUB_ID_MAP[providerId] ?: providerId)
     }
+
+    private fun lobeHubIcon(lobehubId: String): String =
+        "https://unpkg.com/@lobehub/icons-static-svg@latest/icons/$lobehubId.svg"
 
     /** 常见提供商的 OpenAI 兼容 API 地址建议 */
     fun suggestBaseUrl(providerId: String): String? = BASE_URL_SUGGESTIONS[providerId]
@@ -146,6 +153,39 @@ object ModelsDevRepository {
         "fireworks-ai" to "fireworks",
         "openai" to "openai",
         "deepseek" to "deepseek",
+    )
+
+    /** 模型 ID 关键词 → lobehub 图标 id（顺序即优先级，特异性高的在前） */
+    private val MODEL_ICON_KEYWORDS = listOf(
+        "chatglm" to "zhipu",
+        "glm" to "zhipu",
+        "deepseek" to "deepseek",
+        "claude" to "claude",
+        "gemini" to "gemini",
+        "gemma" to "gemma",
+        "kimi" to "moonshot",
+        "moonshot" to "moonshot",
+        "qwq" to "qwen",
+        "qvq" to "qwen",
+        "qwen" to "qwen",
+        "doubao" to "doubao",
+        "ernie" to "wenxin",
+        "hunyuan" to "hunyuan",
+        "grok" to "grok",
+        "mistral" to "mistral",
+        "mixtral" to "mistral",
+        "minimax" to "minimax",
+        "abab" to "minimax",
+        "baichuan" to "baichuan",
+        "command" to "cohere",
+        "llama" to "llama",
+        "chatgpt" to "openai",
+        "gpt" to "openai",
+        "o1" to "openai",
+        "o3" to "openai",
+        "o4" to "openai",
+        "step" to "step",
+        "yi-" to "yi",
     )
 
     private val BASE_URL_SUGGESTIONS = mapOf(

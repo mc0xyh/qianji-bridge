@@ -7,7 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -21,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.mc0xy.qianjibridge.ui.pages.AccountMappingPage
 import com.mc0xy.qianjibridge.ui.pages.CategoryMappingPage
@@ -31,9 +31,12 @@ import com.mc0xy.qianjibridge.ui.pages.ModelPickerPage
 import com.mc0xy.qianjibridge.ui.pages.ProviderPickerPage
 import com.mc0xy.qianjibridge.ui.pages.SettingsPage
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassTabRow
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 sealed interface Screen {
     data object Main : Screen
@@ -82,6 +85,8 @@ private fun MainScreen(onNavigate: (Screen) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scrollBehavior = MiuixScrollBehavior()
+    // 记录页面内容的 backdrop，供 Glass 顶栏采样做渐进模糊
+    val backdrop = rememberLayerBackdrop()
 
     LaunchedEffect(tab) { pagerState.animateScrollToPage(tab) }
     LaunchedEffect(pagerState.currentPage) {
@@ -90,18 +95,22 @@ private fun MainScreen(onNavigate: (Screen) -> Unit) {
 
     Scaffold(
         topBar = {
-            Column {
-                TopAppBar(
-                    title = "钱迹桥",
-                    scrollBehavior = scrollBehavior,
-                )
-                TabRow(
-                    tabs = listOf("历史", "设置"),
-                    selectedTabIndex = tab,
-                    onTabSelected = { tab = it },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
+            GlassTopAppBar(
+                title = "钱迹桥",
+                largeTitle = "钱迹桥",
+                scrollBehavior = scrollBehavior,
+                backdrop = backdrop,
+                progressiveBlur = true,
+                bottomContent = {
+                    GlassTabRow(
+                        tabs = listOf("历史", "设置"),
+                        selectedIndex = tab,
+                        onSelect = { tab = it },
+                        backdrop = backdrop,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                },
+            )
         },
     ) { innerPadding ->
         HorizontalPager(
@@ -109,18 +118,26 @@ private fun MainScreen(onNavigate: (Screen) -> Unit) {
             modifier = Modifier.fillMaxSize(),
             overscrollEffect = null,
         ) { page ->
-            if (page == 0) {
-                HistoryPage(
-                    topPadding = innerPadding.calculateTopPadding(),
-                    scrollBehavior = scrollBehavior,
-                    onEdit = { onNavigate(Screen.Edit(it.id)) },
-                )
-            } else {
-                SettingsPage(
-                    topPadding = innerPadding.calculateTopPadding(),
-                    scrollBehavior = scrollBehavior,
-                    onNavigate = onNavigate,
-                )
+            // 被录制的内容层：不透明背景 + layerBackdrop，Glass 顶栏在录制层之外采样
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(backdrop)
+                    .background(MiuixTheme.colorScheme.surface),
+            ) {
+                if (page == 0) {
+                    HistoryPage(
+                        topPadding = innerPadding.calculateTopPadding(),
+                        scrollBehavior = scrollBehavior,
+                        onEdit = { onNavigate(Screen.Edit(it.id)) },
+                    )
+                } else {
+                    SettingsPage(
+                        topPadding = innerPadding.calculateTopPadding(),
+                        scrollBehavior = scrollBehavior,
+                        onNavigate = onNavigate,
+                    )
+                }
             }
         }
     }

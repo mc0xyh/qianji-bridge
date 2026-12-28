@@ -1,15 +1,11 @@
 package com.mc0xy.qianjibridge.ui.pages
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -31,13 +26,13 @@ import com.mc0xy.qianjibridge.data.HistoryStore
 import com.mc0xy.qianjibridge.data.ModelsDevRepository
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.ui.Screen
-import com.mc0xy.qianjibridge.ui.components.DebouncedTextField
+import com.mc0xy.qianjibridge.ui.components.ModelIcon
 import com.mc0xy.qianjibridge.ui.components.ProviderIcon
+import com.mc0xy.qianjibridge.ui.components.SettingsEditDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -60,6 +55,9 @@ fun SettingsPage(
     var refreshing by remember { mutableStateOf(false) }
     var clearArmed by remember { mutableStateOf(false) }
 
+    // 对话框编辑状态：null 表示关闭
+    var editingField by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(Unit) { settings = SettingsStore.load(context) }
 
     val s = settings
@@ -76,6 +74,20 @@ fun SettingsPage(
         if (s.baseUrl.isBlank()) add("API 地址")
         if (s.apiKey.isBlank()) add("API Key")
         if (s.model.isBlank()) add("模型")
+    }
+
+    // 通用：编辑对话框保存回调
+    fun commit(field: String, value: String) {
+        scope.launch {
+            when (field) {
+                "baseUrl" -> SettingsStore.setBaseUrl(context, value)
+                "apiKey" -> SettingsStore.setApiKey(context, value)
+                "book" -> SettingsStore.setDefaultBook(context, value)
+                "account" -> SettingsStore.setDefaultAccount(context, value)
+                "tags" -> SettingsStore.setDefaultTags(context, value)
+            }
+            reload()
+        }
     }
 
     LazyColumn(
@@ -103,57 +115,47 @@ fun SettingsPage(
                 )
                 ArrowPreference(
                     title = "模型",
-                    summary = s.model.ifBlank { "请先选择服务商" },
+                    summary = s.model.ifBlank { "请先选择服务商并填写 API 地址" },
                     onClick = { onNavigate(Screen.Models) },
-                    enabled = s.providerId.isNotBlank(),
+                    enabled = s.providerId.isNotBlank() && s.baseUrl.isNotBlank(),
+                    startAction = {
+                        if (s.model.isNotBlank()) {
+                            ModelIcon(modelId = s.model, providerId = s.providerId, size = 28.dp)
+                        }
+                    },
                 )
-                DebouncedTextField(
-                    initial = s.baseUrl,
-                    label = "API 地址",
-                    keyboardType = KeyboardType.Uri,
-                    onCommit = { v -> scope.launch { SettingsStore.setBaseUrl(context, v) } },
+                ArrowPreference(
+                    title = "API 地址",
+                    summary = s.baseUrl.ifBlank { "未设置" },
+                    onClick = { editingField = "baseUrl" },
                 )
-                DebouncedTextField(
-                    initial = s.apiKey,
-                    label = "API Key",
-                    keyboardType = KeyboardType.Password,
-                    onCommit = { v -> scope.launch { SettingsStore.setApiKey(context, v) } },
+                ArrowPreference(
+                    title = "API Key",
+                    summary = if (s.apiKey.isBlank()) "未设置" else "••••••••" + s.apiKey.takeLast(4),
+                    onClick = { editingField = "apiKey" },
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = {
-                            if (testing) return@Button
-                            if (s.baseUrl.isBlank()) {
-                                testResult = "请先填写 API 地址"
-                            } else {
-                                testing = true
-                                testResult = ""
-                                scope.launch {
-                                    val r = AiClient.testConnection(s.baseUrl, s.apiKey)
-                                    testing = false
-                                    testResult = r.getOrElse { "连接失败：${it.message}" }
-                                }
+                ArrowPreference(
+                    title = "测试连接",
+                    summary = when {
+                        testing -> "测试中…"
+                        testResult.isNotEmpty() -> testResult
+                        else -> "验证 API 地址与 Key"
+                    },
+                    onClick = {
+                        if (testing) return@ArrowPreference
+                        if (s.baseUrl.isBlank()) {
+                            testResult = "请先设置 API 地址"
+                        } else {
+                            testing = true
+                            testResult = ""
+                            scope.launch {
+                                val r = AiClient.testConnection(s.baseUrl, s.apiKey)
+                                testing = false
+                                testResult = r.getOrElse { "连接失败：${it.message}" }
                             }
-                        },
-                    ) { Text(if (testing) "测试中…" else "测试连接") }
-                    Spacer(Modifier.width(12.dp))
-                    if (testResult.isNotEmpty()) {
-                        Text(
-                            text = testResult,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = if (testResult.startsWith("连接成功")) {
-                                MiuixTheme.colorScheme.primary
-                            } else {
-                                MiuixTheme.colorScheme.error
-                            },
-                        )
-                    }
-                }
+                        }
+                    },
+                )
                 if (missing.isNotEmpty()) {
                     Text(
                         text = "配置未完成：缺少 ${missing.joinToString("、")}，分享识别功能暂不可用",
@@ -161,7 +163,7 @@ fun SettingsPage(
                         color = MiuixTheme.colorScheme.error,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -170,20 +172,20 @@ fun SettingsPage(
         item(key = "defaultTitle") { SmallTitle(text = "记账默认", modifier = Modifier.animateItem()) }
         item(key = "defaultCard") {
             Card(modifier = Modifier.animateItem()) {
-                DebouncedTextField(
-                    initial = s.defaultBook,
-                    label = "默认账本（可空）",
-                    onCommit = { v -> scope.launch { SettingsStore.setDefaultBook(context, v) } },
+                ArrowPreference(
+                    title = "默认账本",
+                    summary = s.defaultBook.ifBlank { "未设置（使用钱迹默认账本）" },
+                    onClick = { editingField = "book" },
                 )
-                DebouncedTextField(
-                    initial = s.defaultAccount,
-                    label = "默认资产，如：微信（可空）",
-                    onCommit = { v -> scope.launch { SettingsStore.setDefaultAccount(context, v) } },
+                ArrowPreference(
+                    title = "默认资产",
+                    summary = s.defaultAccount.ifBlank { "未设置（AI 识别的账户优先）" },
+                    onClick = { editingField = "account" },
                 )
-                DebouncedTextField(
-                    initial = s.defaultTags,
-                    label = "默认标签，逗号分隔（可空）",
-                    onCommit = { v -> scope.launch { SettingsStore.setDefaultTags(context, v) } },
+                ArrowPreference(
+                    title = "默认标签",
+                    summary = s.defaultTags.ifBlank { "未设置" },
+                    onClick = { editingField = "tags" },
                 )
                 SwitchPreference(
                     checked = s.autoSend,
@@ -210,14 +212,14 @@ fun SettingsPage(
                 )
                 ArrowPreference(
                     title = "管理账户映射",
-                    summary = "${s.accountMappings.size} 条 · AI 账户名 → 钱迹资产名（微信/支付宝/银行）",
+                    summary = "${s.accountMappings.size} 条 · AI 账户名 → 钱迹资产名",
                     onClick = { onNavigate(Screen.Accounts) },
                 )
                 SwitchPreference(
                     checked = s.visionOnly,
                     onCheckedChange = { v -> scope.launch { SettingsStore.setVisionOnly(context, v); reload() } },
                     title = "仅显示支持图片的模型",
-                    summary = "过滤 models.dev 中带图片输入的模型",
+                    summary = "对离线回退的模型数据生效",
                 )
             }
         }
@@ -231,7 +233,7 @@ fun SettingsPage(
                         "上次拉取：" + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
                             .format(Date(s.modelsDevFetchedAt))
                     } else {
-                        "从 models.dev 拉取提供商与模型列表"
+                        "从 models.dev 拉取提供商列表"
                     },
                     onClick = {
                         if (!refreshing) {
@@ -243,9 +245,6 @@ fun SettingsPage(
                                 reload()
                             }
                         }
-                    },
-                    endActions = {
-                        Text(if (refreshing) "刷新中…" else "›", style = MiuixTheme.textStyles.title3)
                     },
                 )
                 ArrowPreference(
@@ -278,4 +277,42 @@ fun SettingsPage(
             )
         }
     }
+
+    // 编辑对话框（草稿制，取消不落库）
+    SettingsEditDialog(
+        title = "API 地址",
+        initial = s.baseUrl,
+        show = editingField == "baseUrl",
+        onDismiss = { editingField = null },
+        onConfirm = { commit("baseUrl", it) },
+        keyboardType = KeyboardType.Uri,
+    )
+    SettingsEditDialog(
+        title = "API Key",
+        initial = s.apiKey,
+        show = editingField == "apiKey",
+        onDismiss = { editingField = null },
+        onConfirm = { commit("apiKey", it) },
+    )
+    SettingsEditDialog(
+        title = "默认账本",
+        initial = s.defaultBook,
+        show = editingField == "book",
+        onDismiss = { editingField = null },
+        onConfirm = { commit("book", it) },
+    )
+    SettingsEditDialog(
+        title = "默认资产",
+        initial = s.defaultAccount,
+        show = editingField == "account",
+        onDismiss = { editingField = null },
+        onConfirm = { commit("account", it) },
+    )
+    SettingsEditDialog(
+        title = "默认标签",
+        initial = s.defaultTags,
+        show = editingField == "tags",
+        onDismiss = { editingField = null },
+        onConfirm = { commit("tags", it) },
+    )
 }

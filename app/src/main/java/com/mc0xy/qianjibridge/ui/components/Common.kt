@@ -1,9 +1,14 @@
 package com.mc0xy.qianjibridge.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +26,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -30,13 +38,16 @@ import com.mc0xy.qianjibridge.data.ModelsDevRepository
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -140,5 +151,138 @@ fun BackButton(onBack: () -> Unit) {
             painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
             contentDescription = "返回",
         )
+    }
+}
+
+/** 模型图标：按模型 ID 关键词映射 lobehub 图标，回退服务商图标，再回退字母头像 */
+@Composable
+fun ModelIcon(modelId: String, providerId: String, modifier: Modifier = Modifier, size: Dp = 24.dp) {
+    var failed by remember(modelId) { mutableStateOf(false) }
+    if (failed) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(MiuixTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = modelId.take(1).ifEmpty { "?" },
+                style = MiuixTheme.textStyles.main,
+                color = MiuixTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    } else {
+        AsyncImage(
+            model = ModelsDevRepository.modelIconUrl(modelId, providerId),
+            contentDescription = modelId,
+            modifier = modifier.size(size),
+            onError = { failed = true },
+        )
+    }
+}
+
+/** 单输入编辑对话框：每次打开生成独立草稿，取消不落库；确认后回调 */
+@Composable
+fun SettingsEditDialog(
+    title: String,
+    initial: String,
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    val draft = remember(show) { TextFieldState(initial) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    OverlayDialog(
+        title = title,
+        show = show,
+        onDismissRequest = onDismiss,
+    ) {
+        Column {
+            TextField(
+                state = draft,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = "确定",
+                    onClick = {
+                        onConfirm(draft.text.toString().trim())
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+        LaunchedEffect(Unit) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+}
+
+/** 双输入编辑对话框（如自定义服务商：名称 + API 地址） */
+@Composable
+fun TwoFieldEditDialog(
+    title: String,
+    label1: String,
+    initial1: String,
+    label2: String,
+    initial2: String,
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit,
+) {
+    val draft1 = remember(show) { TextFieldState(initial1) }
+    val draft2 = remember(show) { TextFieldState(initial2) }
+
+    OverlayDialog(
+        title = title,
+        show = show,
+        onDismissRequest = onDismiss,
+    ) {
+        Column {
+            TextField(
+                state = draft1,
+                label = label1,
+                useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+            )
+            TextField(
+                state = draft2,
+                label = label2,
+                useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+            )
+            Spacer(Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = "确定",
+                    onClick = {
+                        onConfirm(draft1.text.toString().trim(), draft2.text.toString().trim())
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
     }
 }
