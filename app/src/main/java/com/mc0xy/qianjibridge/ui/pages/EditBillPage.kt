@@ -41,6 +41,7 @@ import com.mc0xy.qianjibridge.ui.components.BackButton
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -48,11 +49,15 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassScrollableTabRow
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.layout.DialogMotion
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.UUID
 
@@ -60,8 +65,8 @@ private fun TextFieldState.initWith(text: String) {
     edit { replace(0, length, text) }
 }
 
-/** 字段提示文字的水平缩进：与 GlassTextField 内部文字对齐（页面 gutter 12 + 字段内边距 16） */
-private val HintHorizontal = 28.dp
+/** 字段提示文字的水平缩进：item 内 16dp，加页面 gutter 12dp 后与 GlassTextField 内部文字（16dp 内边距）精确对齐 */
+private val HintHorizontal = 16.dp
 
 /**
  * 编辑账单页（全屏，Miuix Glass 风格）。
@@ -129,8 +134,20 @@ fun EditBillPage(
             GlassTopAppBar(
                 title = if (recordId?.isNotEmpty() == true) "编辑账单" else "手动记账",
                 expandable = false,
+                progressiveBlur = true,
                 backdrop = backdrop,
                 navigationIcon = { BackButton(onBack) },
+                actions = {
+                    if (recordId?.isNotEmpty() == true) {
+                        GlassIconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                                contentDescription = "删除记录",
+                                tint = MiuixTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
             )
         },
     ) { innerPadding ->
@@ -259,7 +276,7 @@ fun EditBillPage(
                         text = errorText,
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = HintHorizontal - 12.dp),
+                        modifier = Modifier.padding(horizontal = HintHorizontal),
                     )
                 }
             }
@@ -331,24 +348,12 @@ fun EditBillPage(
                         ),
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = HintHorizontal),
                     )
                 }
             }
 
-            // 删除当前记录（仅编辑已有记录时出现）
-            if (recordId?.isNotEmpty() == true) {
-                item(key = "delete") {
-                    TextButton(
-                        text = "删除此记录",
-                        onClick = { showDeleteConfirm = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColors(
-                            color = Color.Transparent,
-                            textColor = MiuixTheme.colorScheme.error,
-                        ),
-                    )
-                }
-            }
+            // 删除按钮已移至顶栏右侧（GlassIconButton）
         }
     }
 
@@ -398,10 +403,10 @@ fun EditBillPage(
     }
 }
 
-/** 小节标题（分组间距对齐规范） */
+/** 小节标题：缩进与 GlassTextField 内部文字（gutter 12 + 字段内边距 16）精确对齐 */
 @Composable
 private fun SectionTitleCompat(text: String) {
-    SmallTitle(text = text, insideMargin = PaddingValues(4.dp, 8.dp))
+    SmallTitle(text = text, insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
 }
 
 /** Glass 输入字段：官方 GlassTextField 形态，提示文字与字段内部值对齐 */

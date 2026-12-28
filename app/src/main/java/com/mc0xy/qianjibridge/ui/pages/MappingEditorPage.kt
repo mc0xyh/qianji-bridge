@@ -61,6 +61,7 @@ fun NameListEditorPage(
             GlassTopAppBar(
                 title = title,
                 expandable = false,
+                progressiveBlur = true,
                 backdrop = backdrop,
                 navigationIcon = { BackButton(onBack) },
             )
