@@ -1,14 +1,14 @@
 package com.mc0xy.qianjibridge.ui.pages
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.ui.components.BackButton
+import com.mc0xy.qianjibridge.ui.components.BulkImportDialog
 import com.mc0xy.qianjibridge.ui.components.SectionTitle
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -31,10 +32,12 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -50,11 +53,23 @@ fun NameListEditorPage(
     onChange: (List<String>) -> Unit,
 ) {
     val inputState = rememberTextFieldState()
+    val backdrop = rememberLayerBackdrop()
+    var showBulkImport by remember { mutableStateOf(false) }
 
-    Scaffold(topBar = { SmallTopAppBar(title = title, navigationIcon = { BackButton(onBack) }) }) { padding ->
+    Scaffold(
+        topBar = {
+            GlassTopAppBar(
+                title = title,
+                expandable = false,
+                backdrop = backdrop,
+                navigationIcon = { BackButton(onBack) },
+            )
+        },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .layerBackdrop(backdrop)
                 .imePadding()
                 .padding(top = padding.calculateTopPadding()),
         ) {
@@ -74,19 +89,24 @@ fun NameListEditorPage(
                         .fillMaxWidth()
                         .padding(12.dp),
                 )
-                Button(
-                    onClick = {
-                        val name = inputState.text.toString().trim()
-                        if (name.isNotEmpty() && items.none { it == name }) {
-                            onChange(items + name)
-                            inputState.edit { replace(0, length, "") }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("添加") }
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                    Button(
+                        onClick = {
+                            val name = inputState.text.toString().trim()
+                            if (name.isNotEmpty() && items.none { it == name }) {
+                                onChange(items + name)
+                                inputState.edit { replace(0, length, "") }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) { Text("添加") }
+                    Spacer(Modifier.padding(4.dp))
+                    Button(
+                        onClick = { showBulkImport = true },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("批量导入") }
+                }
             }
 
             SectionTitle(text = "已保存（${items.size}）")
@@ -113,10 +133,22 @@ fun NameListEditorPage(
                         }
                     }
                 }
-                item(key = "bottomSpacer") { androidx.compose.foundation.layout.Spacer(Modifier.padding(12.dp)) }
+                item(key = "bottomSpacer") { Spacer(Modifier.padding(12.dp)) }
             }
         }
     }
+
+    BulkImportDialog(
+        title = "批量导入",
+        hint = "每行一个名称，也支持用逗号、顿号分隔；已存在的名称会自动跳过。",
+        show = showBulkImport,
+        backdrop = backdrop,
+        onDismiss = { showBulkImport = false },
+        onConfirm = { names ->
+            val next = (items + names).distinct()
+            onChange(next)
+        },
+    )
 }
 
 @Composable

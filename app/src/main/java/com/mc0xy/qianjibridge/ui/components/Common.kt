@@ -50,7 +50,10 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.layout.DialogMotion
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.glassDialogSurface
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -214,12 +217,13 @@ fun ModelIcon(modelId: String, providerId: String, modifier: Modifier = Modifier
     }
 }
 
-/** 单输入编辑对话框：每次打开生成独立草稿，取消不落库；确认后回调 */
+/** 单输入编辑对话框：玻璃表面 + Glass 动效；每次打开生成独立草稿，取消不落库；确认后回调 */
 @Composable
 fun SettingsEditDialog(
     title: String,
     initial: String,
     show: Boolean,
+    backdrop: Backdrop?,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
     keyboardType: KeyboardType = KeyboardType.Text,
@@ -232,6 +236,8 @@ fun SettingsEditDialog(
     OverlayDialog(
         title = title,
         show = show,
+        motion = DialogMotion.Glass,
+        surface = glassDialogSurface(backdrop),
         onDismissRequest = onDismiss,
     ) {
         Column {
@@ -264,7 +270,62 @@ fun SettingsEditDialog(
     }
 }
 
-/** 双输入编辑对话框（如自定义服务商：名称 + API 地址） */
+/** 批量导入对话框：多行/逗号分隔文本 → 名称清单（去重、保序） */
+@Composable
+fun BulkImportDialog(
+    title: String,
+    hint: String,
+    show: Boolean,
+    backdrop: Backdrop?,
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit,
+) {
+    val draft = remember(show) { TextFieldState() }
+
+    OverlayDialog(
+        title = title,
+        show = show,
+        motion = DialogMotion.Glass,
+        surface = glassDialogSurface(backdrop),
+        onDismissRequest = onDismiss,
+    ) {
+        Column {
+            Text(
+                text = hint,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            TextField(
+                state = draft,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 10),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = "导入",
+                    onClick = {
+                        val names = draft.text.toString()
+                            .split('\n', ',', '，', ';', '；', '、')
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .distinct()
+                        if (names.isNotEmpty()) onConfirm(names)
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}
+
+/** 双输入编辑对话框（如自定义服务商：名称 + API 地址），玻璃表面 */
 @Composable
 fun TwoFieldEditDialog(
     title: String,
@@ -273,6 +334,7 @@ fun TwoFieldEditDialog(
     label2: String,
     initial2: String,
     show: Boolean,
+    backdrop: Backdrop?,
     onDismiss: () -> Unit,
     onConfirm: (String, String) -> Unit,
 ) {
@@ -282,6 +344,8 @@ fun TwoFieldEditDialog(
     OverlayDialog(
         title = title,
         show = show,
+        motion = DialogMotion.Glass,
+        surface = glassDialogSurface(backdrop),
         onDismissRequest = onDismiss,
     ) {
         Column {

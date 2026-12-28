@@ -40,12 +40,12 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 思考强度选项：界面文案与请求参数值一一对应 */
-private val REASONING_EFFORT_LABELS = listOf("不指定", "低 (low)", "中 (medium)", "高 (high)")
+private val REASONING_EFFORT_LABELS = listOf("关闭（默认行为）", "低 (low)", "中 (medium)", "高 (high)")
 private val REASONING_EFFORT_VALUES = listOf("", "low", "medium", "high")
 
 /** 底部弹层类型 */
@@ -171,14 +171,15 @@ fun SettingsPage(
                         }
                     },
                 )
-                OverlayDropdownPreference(
-                    items = REASONING_EFFORT_LABELS,
-                    selectedIndex = REASONING_EFFORT_VALUES.indexOf(s.reasoningEffort).coerceAtLeast(0),
-                    title = "思考强度",
-                    summary = "注入 reasoning_effort 参数，取决于模型是否支持",
+                GlassDropdownPreference(
                     onSelectedIndexChange = { idx ->
                         scope.launch { SettingsStore.setReasoningEffort(context, REASONING_EFFORT_VALUES[idx]); reload() }
                     },
+                    items = REASONING_EFFORT_LABELS,
+                    selectedIndex = REASONING_EFFORT_VALUES.indexOf(s.reasoningEffort).coerceAtLeast(0),
+                    title = "思考强度",
+                    summary = "关闭时不传参数，使用模型默认行为",
+                    backdrop = backdrop,
                 )
                 if (missing.isNotEmpty()) {
                     Text(
@@ -316,6 +317,7 @@ fun SettingsPage(
 
     SettingsEditDialog(
         title = "API 地址",
+        backdrop = backdrop,
         initial = s.baseUrl,
         show = editingField == "baseUrl",
         onDismiss = { editingField = null },
@@ -324,6 +326,7 @@ fun SettingsPage(
     )
     SettingsEditDialog(
         title = "API Key",
+        backdrop = backdrop,
         initial = s.apiKey,
         show = editingField == "apiKey",
         onDismiss = { editingField = null },
@@ -331,6 +334,7 @@ fun SettingsPage(
     )
     SettingsEditDialog(
         title = "默认账本",
+        backdrop = backdrop,
         initial = s.defaultBook,
         show = editingField == "book",
         onDismiss = { editingField = null },
@@ -338,6 +342,7 @@ fun SettingsPage(
     )
     SettingsEditDialog(
         title = "默认资产",
+        backdrop = backdrop,
         initial = s.defaultAccount,
         show = editingField == "account",
         onDismiss = { editingField = null },
@@ -345,6 +350,7 @@ fun SettingsPage(
     )
     SettingsEditDialog(
         title = "自定义 System Prompt",
+        backdrop = backdrop,
         initial = s.customPrompt,
         show = editingField == "prompt",
         onDismiss = { editingField = null },
@@ -353,6 +359,7 @@ fun SettingsPage(
     )
     TwoFieldEditDialog(
         title = "自定义服务商",
+        backdrop = backdrop,
         label1 = "名称（如：我的中转站）",
         initial1 = "",
         label2 = "API 地址（如：https://api.example.com/v1）",

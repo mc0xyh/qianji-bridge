@@ -1,15 +1,12 @@
 package com.mc0xy.qianjibridge
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,29 +65,12 @@ class ShareReceiveActivity : ComponentActivity() {
     private val uiState = mutableStateOf<ShareUi?>(null)
     private var imageUri: Uri? = null
 
-    /** 通知权限结果：授予 → 后台识别；拒绝 → 前台兜底 */
-    private val notificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
-                imageUri?.let { dispatchBackground(it) }
-            } else {
-                Toast.makeText(this, "未授予通知权限，本次将在前台完成识别", Toast.LENGTH_LONG).show()
-                startForegroundRecognition(imageUri, presetError = null)
-            }
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         imageUri = intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
         when {
             imageUri == null -> startForegroundRecognition(null, presetError = "未获取到图片分享内容")
-            Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED -> {
-                // 首次分享：请求通知权限后决定后台/前台
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
             else -> dispatchBackground(imageUri!!)
         }
     }

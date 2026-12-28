@@ -49,6 +49,15 @@ object QianjiDeeplink {
                 m != null && fee > m -> errors.add("手续费不能大于金额")
             }
         }
+        bill.coupon?.trim()?.takeIf { it.isNotEmpty() }?.let { couponStr ->
+            val coupon = couponStr.toDoubleOrNull()
+            val m = bill.money.toDoubleOrNull()
+            when {
+                coupon == null -> errors.add("优惠券格式不正确：$couponStr")
+                coupon <= 0.0 -> errors.add("优惠券必须大于 0")
+                m != null && coupon > m -> errors.add("优惠券不能大于金额（money 含优惠券部分）")
+            }
+        }
         return errors
     }
 
@@ -70,6 +79,7 @@ object QianjiDeeplink {
         append("accountname", bill.accountname)
         append("accountname2", bill.accountname2)
         append("fee", bill.fee)
+        append("coupon", bill.coupon)
         append("showresult", if (showResult) "1" else "0")
         append("tags", bill.tags.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(","))
         return sb.toString()

@@ -18,6 +18,7 @@ data class Bill(
     val accountname: String? = null,
     val accountname2: String? = null,
     val fee: String? = null,
+    val coupon: String? = null,
     val tags: List<String> = emptyList(),
 ) {
     companion object {

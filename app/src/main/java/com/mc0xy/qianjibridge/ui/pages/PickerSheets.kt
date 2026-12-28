@@ -279,6 +279,7 @@ fun ModelSheet(
 
     SettingsEditDialog(
         title = "模型 ID",
+        backdrop = backdrop,
         initial = "",
         show = showManualDialog,
         onDismiss = { showManualDialog = false },

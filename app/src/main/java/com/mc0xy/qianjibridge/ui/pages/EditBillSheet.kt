@@ -82,6 +82,7 @@ fun EditBillSheet(
     val accountState = rememberTextFieldState()
     val account2State = rememberTextFieldState()
     val feeState = rememberTextFieldState()
+    val couponState = rememberTextFieldState()
     val tagsState = rememberTextFieldState()
 
     LaunchedEffect(show, recordId) {
@@ -100,6 +101,7 @@ fun EditBillSheet(
         accountState.initWith(bill.accountname ?: settings.defaultAccount)
         account2State.initWith(bill.accountname2.orEmpty())
         feeState.initWith(bill.fee.orEmpty())
+        couponState.initWith(bill.coupon.orEmpty())
         tagsState.initWith(bill.tags.joinToString(","))
         errorText = ""
         loaded = true
@@ -154,6 +156,7 @@ fun EditBillSheet(
                     Field(state = timeState, label = "时间", hint = "格式 yyyy-MM-dd HH:mm:ss，留空为当前时间")
                     Field(state = remarkState, label = "备注")
                     Field(state = cateState, label = "分类", hint = "如：餐饮；一二级用 三餐/::/午餐 分隔")
+                    Field(state = couponState, label = "优惠券金额", keyboardType = KeyboardType.Decimal, hint = "红包/满减实际抵扣的金额（money 含该部分）")
                     Field(state = bookState, label = "账本")
                 }
             }
@@ -206,6 +209,7 @@ fun EditBillSheet(
                                 accountname = accountState.text.toString().trim().takeIf { it.isNotEmpty() },
                                 accountname2 = account2State.text.toString().trim().takeIf { it.isNotEmpty() },
                                 fee = feeState.text.toString().trim().takeIf { it.isNotEmpty() },
+                                coupon = couponState.text.toString().trim().takeIf { it.isNotEmpty() },
                                 tags = tagsState.text.toString().split(',', '，').map { it.trim() }.filter { it.isNotEmpty() },
                             )
                             val errors = QianjiDeeplink.validate(bill)
@@ -246,6 +250,7 @@ fun EditBillSheet(
                                 accountname = accountState.text.toString().trim().takeIf { it.isNotEmpty() },
                                 accountname2 = account2State.text.toString().trim().takeIf { it.isNotEmpty() },
                                 fee = feeState.text.toString().trim().takeIf { it.isNotEmpty() },
+                                coupon = couponState.text.toString().trim().takeIf { it.isNotEmpty() },
                                 tags = emptyList(),
                             ),
                             showQianjiResult,

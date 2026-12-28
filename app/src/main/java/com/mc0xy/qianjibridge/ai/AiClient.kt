@@ -31,6 +31,7 @@ data class AiExtraction(
     val catename: String? = null,
     val accountname: String? = null,
     @SerialName("accountname2") val accountName2: String? = null,
+    val coupon: JsonElement? = null,
     val tags: List<String> = emptyList(),
 )
 
@@ -46,14 +47,15 @@ object AiClient {
     private val PROMPT = """
         你是记账信息提取助手。请分析这张图片（可能是支付/收款截图、账单明细、购物小票或转账记录），提取账单信息。
         只输出一个 JSON 对象，不要输出任何其他文字、解释或 markdown 代码块标记。格式：
-        {"type":"expense|income|transfer|repayment|reimburse","money":金额数字,"time":"yyyy-MM-dd HH:mm:ss 或 null","remark":"简短备注","catename":"分类建议","accountname":"支付账户","accountname2":"转入账户（仅转账）","tags":["标签"]}
+        {"type":"expense|income|transfer|repayment|reimburse","money":金额数字,"time":"yyyy-MM-dd HH:mm:ss 或 null","remark":"简短备注","catename":"分类","accountname":"支付账户","accountname2":"转入账户（仅转账）","coupon":优惠抵扣金额或 null,"tags":["标签"]}
         规则：
         1. type：普通消费=expense，收入/收款=income，转账=transfer，信用卡还款=repayment，报销=reimburse。
         2. money 必须是纯数字（不含货币符号和千分位逗号），这是最重要的字段；如果图片中完全无法确定金额，输出 null。
         3. time 为交易时间，无法确定时为 null。
-        4. catename 给出一个常见分类建议（如：餐饮、交通、购物、咖啡、话费、房租、工资、红包、日用），不确定时为 null。
+        4. catename 给出一个常见分类建议（如：餐饮、交通、购物、咖啡、话费、房租、工资、红包、日用）。catename 支持一二级分类，一二级之间用 /::/ 分隔（如 三餐/::/午餐）；若下方给出了分类清单，必须从清单中原样选择（保持清单原文格式，可能是一级或一二级）。
         5. accountname 为支付渠道（如：微信、支付宝、银行卡），不确定时为 null。
-        6. tags 为空数组或合理的标签建议。
+        6. coupon 为优惠抵扣金额（红包/满减/折扣实际抵掉的金额），必须是纯数字，图片中没有优惠信息时为 null。若图片同时显示原价与实付价，money 取实付价、coupon 取抵扣差额。
+        7. tags 为空数组或合理的标签建议。
     """.trimIndent()
 
     /** 组装 system prompt：用户自定义优先，否则内置默认；并注入可选分类/账户清单约束 */
@@ -214,6 +216,11 @@ object AiClient {
             else -> Bill.TYPE_EXPENSE
         }
 
+        val coupon = extraction.coupon?.let { el ->
+            (el as? JsonPrimitive)?.content?.trim()?.replace(",", "")?.takeIf { it.toDoubleOrNull() ?: 0.0 > 0 }
+                ?.let { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() }
+        }
+
         return Bill(
             type = type,
             money = money,
@@ -222,6 +229,7 @@ object AiClient {
             catename = extraction.catename?.trim()?.takeIf { it.isNotEmpty() },
             accountname = extraction.accountname?.trim()?.takeIf { it.isNotEmpty() },
             accountname2 = extraction.accountName2?.trim()?.takeIf { it.isNotEmpty() },
+            coupon = coupon,
             tags = extraction.tags.map { it.trim() }.filter { it.isNotEmpty() },
         )
     }

@@ -122,6 +122,7 @@ class RecognitionService : Service() {
                             text = "¥${bill.money}　${bill.catename.orEmpty()}",
                             chip = "已完成",
                             editRecordId = null,
+                            keepOngoing = true,
                         )
                     } else {
                         throw IllegalStateException("唤起钱迹失败，请确认已安装并登录钱迹")
@@ -132,6 +133,7 @@ class RecognitionService : Service() {
                         text = "¥${bill.money}　${bill.catename.orEmpty()} · 点击手动编辑",
                         chip = "待确认",
                         editRecordId = recordId,
+                        keepOngoing = false,
                     )
                     startActivity(
                         Intent(this@RecognitionService, MainActivity::class.java)
@@ -157,6 +159,7 @@ class RecognitionService : Service() {
                     text = (e.message ?: "未知错误") + " · 点击手动编辑",
                     chip = "失败",
                     editRecordId = recordId,
+                    keepOngoing = false,
                 )
             } finally {
                 // DETACH：保留最终结果通知
@@ -200,8 +203,20 @@ class RecognitionService : Service() {
         )
     }
 
-    private fun finishNotification(title: String, text: String, chip: String, editRecordId: String?) {
-        notifyInternal(title = title, text = text, progress = 100, ongoing = false, editRecordId = editRecordId, chip = chip)
+    private fun finishNotification(
+        title: String,
+        text: String,
+        chip: String,
+        editRecordId: String?,
+        keepOngoing: Boolean,
+    ) {
+        notifyInternal(title = title, text = text, progress = 100, ongoing = keepOngoing, editRecordId = editRecordId, chip = chip)
+        if (keepOngoing) {
+            // 完成态保持 ongoing 以延续 Live Update 促升与状态条状标签，6 秒后自动清除
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runCatching { NotificationManagerCompat.from(this).cancel(NOTIF_ID) }
+            }, 6000L)
+        }
     }
 
     private fun notifyInternal(
