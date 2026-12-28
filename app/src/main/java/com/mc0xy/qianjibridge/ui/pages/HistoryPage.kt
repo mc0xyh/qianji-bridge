@@ -40,6 +40,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -145,6 +146,14 @@ private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit, modifier: Mo
                 )
             }
             Spacer(Modifier.width(8.dp))
+            if (processing) {
+                InfiniteProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = MiuixTheme.colorScheme.primary,
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
                 text = statusText,
                 style = MiuixTheme.textStyles.subtitle,
