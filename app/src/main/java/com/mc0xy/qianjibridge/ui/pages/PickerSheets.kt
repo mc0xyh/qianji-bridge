@@ -103,6 +103,15 @@ fun ProviderSheet(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
+            // 搜索过滤缓存于 remember，避免每次重组全量过滤
+            val filteredProviders = remember(providers, query) {
+                val q = query.trim()
+                providers?.filter { p ->
+                    q.isBlank() ||
+                        (p.name ?: p.id.orEmpty()).contains(q, ignoreCase = true) ||
+                        p.id.orEmpty().contains(q, ignoreCase = true)
+                }.orEmpty()
+            }
             when {
                 loading -> Column(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -128,13 +137,13 @@ fun ProviderSheet(
                             onClick = onAddCustom,
                         )
                     }
-                    items(providers.orEmpty(), key = { it.id.orEmpty() }) { p ->
+                    items(filteredProviders, key = { it.id.orEmpty() }) { p ->
                         val id = p.id.orEmpty()
                         val name = p.name ?: id
                         BasicComponent(
                             title = name,
                             summary = "${p.models.size} 个模型",
-                            startAction = { ProviderIcon(providerId = id, name = name, size = 28.dp) },
+                            startAction = { ProviderIcon(providerId = id, name = name, size = 40.dp) },
                             onClick = { pick(id, name) },
                             modifier = Modifier.animateItem(),
                         )
@@ -228,6 +237,12 @@ fun ModelSheet(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
+            val filteredModels = remember(models, query) {
+                val q = query.trim()
+                models?.filter { m ->
+                    q.isBlank() || m.id.contains(q, ignoreCase = true) || m.name.contains(q, ignoreCase = true)
+                }
+            }
             when {
                 loading -> Column(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -263,11 +278,11 @@ fun ModelSheet(
                             onClick = { showManualDialog = true },
                         )
                     }
-                    items(models.orEmpty(), key = { it.id }) { m ->
+                    items(filteredModels.orEmpty(), key = { it.id }) { m ->
                         BasicComponent(
                             title = m.name,
                             summary = if (currentModel == m.id) m.id + "（当前）" else m.id,
-                            startAction = { ModelIcon(modelId = m.id, providerId = providerId, size = 28.dp) },
+                            startAction = { ModelIcon(modelId = m.id, providerId = providerId, size = 40.dp) },
                             onClick = { onModelChosen(m.id) },
                             modifier = Modifier.animateItem(),
                         )

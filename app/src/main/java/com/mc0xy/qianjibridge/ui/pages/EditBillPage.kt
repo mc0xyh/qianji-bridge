@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -144,6 +145,7 @@ fun EditBillPage(
                                 painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
                                 contentDescription = "删除记录",
                                 tint = MiuixTheme.colorScheme.error,
+                                modifier = Modifier.size(28.dp),
                             )
                         }
                     }

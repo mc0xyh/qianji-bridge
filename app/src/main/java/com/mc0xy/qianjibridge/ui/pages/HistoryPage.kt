@@ -125,7 +125,7 @@ private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit, modifier: Mo
                 model = record.thumbPath?.let { File(it) },
                 contentDescription = null,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(40.dp)
                     .clip(RoundedCornerShape(8.dp)),
                 contentScale = ContentScale.Crop,
             )

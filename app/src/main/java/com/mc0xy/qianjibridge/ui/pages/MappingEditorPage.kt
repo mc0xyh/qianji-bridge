@@ -1,5 +1,6 @@
 package com.mc0xy.qianjibridge.ui.pages
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -72,6 +73,7 @@ fun NameListEditorPage(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
+                .background(MiuixTheme.colorScheme.surface)
                 .imePadding()
                 .padding(top = padding.calculateTopPadding() + 28.dp),
         ) {

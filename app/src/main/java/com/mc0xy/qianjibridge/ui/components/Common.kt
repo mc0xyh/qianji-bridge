@@ -187,6 +187,7 @@ fun BackButton(onBack: () -> Unit) {
         Icon(
             painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
             contentDescription = "返回",
+            modifier = Modifier.size(28.dp),
         )
     }
 }
