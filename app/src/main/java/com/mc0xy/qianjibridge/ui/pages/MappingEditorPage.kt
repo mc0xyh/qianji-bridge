@@ -149,7 +149,6 @@ fun NameListEditorPage(
                 item(key = "bottomSpacer") { Spacer(Modifier.padding(12.dp)) }
             }
         }
-    }
 
     BulkImportDialog(
         title = "批量导入",
@@ -162,6 +161,7 @@ fun NameListEditorPage(
             onChange(next)
         },
     )
+    }
 }
 
 @Composable

@@ -357,7 +357,6 @@ fun EditBillPage(
 
             // 删除按钮已移至顶栏右侧（GlassIconButton）
         }
-    }
 
     // 删除确认（玻璃对话框）
     OverlayDialog(
@@ -402,6 +401,7 @@ fun EditBillPage(
                 )
             }
         }
+    }
     }
 }
 
