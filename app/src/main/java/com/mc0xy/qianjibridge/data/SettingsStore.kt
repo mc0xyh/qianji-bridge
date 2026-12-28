@@ -30,6 +30,8 @@ data class AppSettings(
     val customAccounts: List<String> = emptyList(),
     /** 自定义 system prompt，留空使用内置提示词 */
     val customPrompt: String = "",
+    /** 思考强度：""/low/medium/high，非空时注入 reasoning_effort 参数 */
+    val reasoningEffort: String = "",
     val modelsDevFetchedAt: Long = 0L,
 )
 
@@ -50,6 +52,7 @@ object SettingsStore {
     private val KEY_CUSTOM_CATEGORIES = stringPreferencesKey("custom_categories")
     private val KEY_CUSTOM_ACCOUNTS = stringPreferencesKey("custom_accounts")
     private val KEY_CUSTOM_PROMPT = stringPreferencesKey("custom_prompt")
+    private val KEY_REASONING_EFFORT = stringPreferencesKey("reasoning_effort")
     private val KEY_FETCHED_AT = longPreferencesKey("models_dev_fetched_at")
 
     private fun decodeStringList(raw: String?): List<String> = runCatching {
@@ -72,6 +75,7 @@ object SettingsStore {
             customCategories = decodeStringList(p[KEY_CUSTOM_CATEGORIES]),
             customAccounts = decodeStringList(p[KEY_CUSTOM_ACCOUNTS]),
             customPrompt = p[KEY_CUSTOM_PROMPT].orEmpty(),
+            reasoningEffort = p[KEY_REASONING_EFFORT].orEmpty(),
             modelsDevFetchedAt = p[KEY_FETCHED_AT] ?: 0L,
         )
     }
@@ -93,6 +97,7 @@ object SettingsStore {
     suspend fun setShowQianjiResult(context: Context, v: Boolean) = context.dataStore.edit { it[KEY_SHOW_RESULT] = v }
     suspend fun setVisionOnly(context: Context, v: Boolean) = context.dataStore.edit { it[KEY_VISION_ONLY] = v }
     suspend fun setCustomPrompt(context: Context, v: String) = context.dataStore.edit { it[KEY_CUSTOM_PROMPT] = v }
+    suspend fun setReasoningEffort(context: Context, v: String) = context.dataStore.edit { it[KEY_REASONING_EFFORT] = v }
     suspend fun setModelsDevFetchedAt(context: Context, v: Long) = context.dataStore.edit { it[KEY_FETCHED_AT] = v }
 
     suspend fun setCustomCategories(context: Context, items: List<String>) {

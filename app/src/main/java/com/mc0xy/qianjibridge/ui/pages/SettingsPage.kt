@@ -40,8 +40,13 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 思考强度选项：界面文案与请求参数值一一对应 */
+private val REASONING_EFFORT_LABELS = listOf("不指定", "低 (low)", "中 (medium)", "高 (high)")
+private val REASONING_EFFORT_VALUES = listOf("", "low", "medium", "high")
 
 /** 底部弹层类型 */
 private enum class PickerSheet { None, Provider, Model }
@@ -164,6 +169,15 @@ fun SettingsPage(
                                 testResult = r.getOrElse { "连接失败：${it.message}" }
                             }
                         }
+                    },
+                )
+                OverlayDropdownPreference(
+                    items = REASONING_EFFORT_LABELS,
+                    selectedIndex = REASONING_EFFORT_VALUES.indexOf(s.reasoningEffort).coerceAtLeast(0),
+                    title = "思考强度",
+                    summary = "注入 reasoning_effort 参数，取决于模型是否支持",
+                    onSelectedIndexChange = { idx ->
+                        scope.launch { SettingsStore.setReasoningEffort(context, REASONING_EFFORT_VALUES[idx]); reload() }
                     },
                 )
                 if (missing.isNotEmpty()) {

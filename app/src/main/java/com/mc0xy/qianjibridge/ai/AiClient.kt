@@ -79,12 +79,16 @@ object AiClient {
         model: String,
         imageBase64: String,
         systemPrompt: String? = null,
+        reasoningEffort: String? = null,
     ): Result<Bill> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val payload = buildJsonObject {
                     put("model", model)
                     put("temperature", 0.1)
+                    if (!reasoningEffort.isNullOrBlank()) {
+                        put("reasoning_effort", reasoningEffort)
+                    }
                     put("messages", buildJsonArray {
                         add(buildJsonObject {
                             put("role", "system")

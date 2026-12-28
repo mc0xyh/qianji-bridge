@@ -41,10 +41,11 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassScrollableTabRow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.UUID
 
@@ -126,28 +127,30 @@ fun EditBillSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "amount") {
-                Card(insideMargin = PaddingValues(16.dp)) {
+                GlassCard(insideMargin = PaddingValues(16.dp)) {
                     TextField(
                         state = moneyState,
                         label = "金额（¥）",
-                        useLabelAsPlaceholder = true,
+                        useLabelAsPlaceholder = false,
                         lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         textStyle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Medium),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
-                    TabRow(
+                    GlassScrollableTabRow(
                         tabs = Bill.TAB_NAMES,
-                        selectedTabIndex = typeIndex,
-                        onTabSelected = { typeIndex = it },
+                        selectedIndex = typeIndex,
+                        onSelect = { typeIndex = it },
+                        backdrop = backdrop,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
 
             item(key = "detailTitle") { SmallTitle(text = "明细", insideMargin = PaddingValues(4.dp, 8.dp)) }
             item(key = "detailCard") {
-                Card {
+                GlassCard {
                     Field(state = timeState, label = "时间（yyyy-MM-dd HH:mm:ss，可空=当前时间）")
                     Field(state = remarkState, label = "备注")
                     Field(state = cateState, label = "分类（如：餐饮 或 三餐/::/午餐）")
@@ -158,7 +161,7 @@ fun EditBillSheet(
             if (Bill.needsSecondAccount(currentType)) {
                 item(key = "transferTitle") { SmallTitle(text = "转账信息", insideMargin = PaddingValues(4.dp, 8.dp)) }
                 item(key = "transferCard") {
-                    Card {
+                    GlassCard {
                         Field(state = accountState, label = "转出账户")
                         Field(state = account2State, label = "转入账户")
                         Field(state = feeState, label = "手续费（可空）", keyboardType = KeyboardType.Decimal)
@@ -166,14 +169,14 @@ fun EditBillSheet(
                 }
             } else {
                 item(key = "accountCard") {
-                    Card {
+                    GlassCard {
                         Field(state = accountState, label = "资产账户（如：微信，可空）")
                     }
                 }
             }
 
             item(key = "tagsCard") {
-                Card {
+                GlassCard {
                     Field(state = tagsState, label = "标签，逗号分隔（需已存在于钱迹）")
                 }
             }
@@ -265,7 +268,7 @@ private fun Field(
     TextField(
         state = state,
         label = label,
-        useLabelAsPlaceholder = true,
+        useLabelAsPlaceholder = false,
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = Modifier

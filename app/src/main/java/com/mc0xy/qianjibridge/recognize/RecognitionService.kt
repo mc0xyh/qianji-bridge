@@ -1,0 +1,266 @@
+package com.mc0xy.qianjibridge.recognize
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationManagerCompat
+import com.mc0xy.qianjibridge.MainActivity
+import com.mc0xy.qianjibridge.R
+import com.mc0xy.qianjibridge.ai.AiClient
+import com.mc0xy.qianjibridge.ai.finalizeBill
+import com.mc0xy.qianjibridge.data.HistoryRecord
+import com.mc0xy.qianjibridge.data.HistoryStore
+import com.mc0xy.qianjibridge.data.RecordStatus
+import com.mc0xy.qianjibridge.data.SettingsStore
+import com.mc0xy.qianjibridge.qianji.Bill
+import com.mc0xy.qianjibridge.qianji.QianjiDeeplink
+import com.mc0xy.qianjibridge.util.ImageUtils
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/**
+ * 后台识别服务：接收分享后应用切后台，由 Live Update 通知实时反馈识别进度。
+ * 使用 shortService 前台类型（Android 14+），识别完成即结束。
+ */
+class RecognitionService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val uriString = intent?.getStringExtra(EXTRA_URI)
+        if (uriString.isNullOrEmpty()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        createChannel(this)
+        // 立即进入前台（shortService 要求尽快 startForeground）
+        val start = buildNotification(
+            title = "正在识别账单…",
+            text = "钱迹桥正在后台分析你分享的图片",
+            progress = null,
+            ongoing = true,
+            editRecordId = null,
+        )
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_ID, start, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+        } else {
+            startForeground(NOTIF_ID, start)
+        }
+
+        val uri = Uri.parse(uriString)
+        val recordId = UUID.randomUUID().toString()
+        scope.launch {
+            try {
+                update("正在读取图片…", 5, ongoing = true)
+                val thumbPath = withContext(Dispatchers.IO) {
+                    ImageUtils.saveThumbnail(this@RecognitionService, uri, recordId)
+                }
+                val base64 = withContext(Dispatchers.IO) {
+                    ImageUtils.loadBase64Jpeg(this@RecognitionService, uri)
+                } ?: throw IllegalStateException("图片读取失败")
+
+                val settings = SettingsStore.load(this@RecognitionService)
+                if (settings.apiKey.isBlank() || settings.baseUrl.isBlank() || settings.model.isBlank()) {
+                    throw IllegalStateException("尚未完成 AI 配置，请先打开应用设置")
+                }
+
+                update("AI 正在分析账单…", 35, ongoing = true)
+                val raw = AiClient.analyzeBill(
+                    settings.baseUrl,
+                    settings.apiKey,
+                    settings.model,
+                    base64,
+                    systemPrompt = AiClient.buildSystemPrompt(settings),
+                    reasoningEffort = settings.reasoningEffort.ifBlank { null },
+                ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
+
+                val bill = finalizeBill(raw, settings)
+                val errors = QianjiDeeplink.validate(bill)
+                if (errors.isNotEmpty()) throw IllegalArgumentException(errors.first())
+                val deeplink = QianjiDeeplink.build(bill, settings.showQianjiResult)
+
+                HistoryStore.add(
+                    this@RecognitionService,
+                    HistoryRecord(
+                        id = recordId,
+                        createdAt = System.currentTimeMillis(),
+                        thumbPath = thumbPath,
+                        bill = bill,
+                        deeplink = deeplink,
+                        status = RecordStatus.PENDING,
+                        detail = "识别完成",
+                    ),
+                )
+
+                update("正在发送到钱迹…", 85, ongoing = true)
+                if (settings.autoSend) {
+                    val sent = QianjiDeeplink.send(this@RecognitionService, deeplink)
+                    updateRecord(recordId, bill, deeplink, thumbPath, if (sent) RecordStatus.SENT else RecordStatus.FAILED,
+                        if (sent) "" else "唤起钱迹失败，请确认已安装并登录钱迹")
+                    if (sent) {
+                        finishNotification(
+                            title = "已发送到钱迹",
+                            text = "¥${bill.money}　${bill.catename.orEmpty()}",
+                            editRecordId = null,
+                        )
+                    } else {
+                        throw IllegalStateException("唤起钱迹失败，请确认已安装并登录钱迹")
+                    }
+                } else {
+                    finishNotification(
+                        title = "识别完成，待确认",
+                        text = "¥${bill.money}　${bill.catename.orEmpty()} · 点击手动编辑",
+                        editRecordId = recordId,
+                    )
+                    startActivity(
+                        Intent(this@RecognitionService, MainActivity::class.java)
+                            .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, recordId)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                HistoryStore.update(
+                    this@RecognitionService,
+                    HistoryRecord(
+                        id = recordId,
+                        createdAt = System.currentTimeMillis(),
+                        bill = Bill(),
+                        status = RecordStatus.FAILED,
+                        detail = e.message ?: "未知错误",
+                    ),
+                )
+                finishNotification(
+                    title = "识别失败",
+                    text = (e.message ?: "未知错误") + " · 点击手动编辑",
+                    editRecordId = recordId,
+                )
+            } finally {
+                // DETACH：保留最终结果通知
+                stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private suspend fun updateRecord(
+        id: String, bill: Bill, deeplink: String, thumbPath: String?, status: Int, detail: String,
+    ) {
+        HistoryStore.update(
+            this@RecognitionService,
+            HistoryRecord(
+                id = id,
+                createdAt = System.currentTimeMillis(),
+                thumbPath = thumbPath,
+                bill = bill,
+                deeplink = deeplink,
+                status = status,
+                detail = detail,
+            ),
+        )
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun update(text: String, progress: Int, ongoing: Boolean) {
+        notifyInternal(
+            title = "正在识别账单…",
+            text = text,
+            progress = progress,
+            ongoing = ongoing,
+            editRecordId = null,
+        )
+    }
+
+    private fun finishNotification(title: String, text: String, editRecordId: String?) {
+        notifyInternal(title = title, text = text, progress = 100, ongoing = false, editRecordId = editRecordId)
+    }
+
+    private fun notifyInternal(
+        title: String,
+        text: String,
+        progress: Int?,
+        ongoing: Boolean,
+        editRecordId: String?,
+    ) {
+        runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification(title, text, progress, ongoing, editRecordId))
+        }
+    }
+
+    private fun buildNotification(
+        title: String,
+        text: String,
+        progress: Int?,
+        ongoing: Boolean,
+        editRecordId: String?,
+    ): Notification {
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setOngoing(ongoing)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(!ongoing)
+        if (text.isNotBlank()) {
+            builder.setStyle(Notification.BigTextStyle().bigText(text))
+        }
+        if (progress != null) {
+            builder.setProgress(100, progress, false)
+        } else {
+            builder.setProgress(0, 0, true)
+        }
+        if (Build.VERSION.SDK_INT >= 36) {
+            // Live Update 促升：Android 16+ 状态栏/锁屏实时卡片
+            builder.setRequestPromotedOngoing(true)
+            builder.setShortCriticalText(title.take(6))
+        }
+        editRecordId?.let { id ->
+            val pi = PendingIntent.getActivity(
+                this, 0,
+                Intent(this, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.setContentIntent(pi)
+        }
+        return builder.build()
+    }
+
+    companion object {
+        const val EXTRA_URI = "extra_uri"
+        private const val CHANNEL_ID = "recognition"
+        private const val NOTIF_ID = 1001
+
+        fun createChannel(context: Context) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "账单识别进度",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = "分享图片后后台 AI 识别的实时进度" }
+            NotificationManagerCompat.from(context).createNotificationChannel(channel)
+        }
+    }
+}

@@ -1,11 +1,15 @@
 package com.mc0xy.qianjibridge
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,17 +20,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
@@ -38,9 +38,11 @@ import com.mc0xy.qianjibridge.data.RecordStatus
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.qianji.Bill
 import com.mc0xy.qianjibridge.qianji.QianjiDeeplink
+import com.mc0xy.qianjibridge.recognize.RecognitionService
 import com.mc0xy.qianjibridge.ui.theme.AppColors
 import com.mc0xy.qianjibridge.ui.theme.AppTheme
 import com.mc0xy.qianjibridge.util.ImageUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -62,17 +64,62 @@ private data class ShareUi(
 
 class ShareReceiveActivity : ComponentActivity() {
 
-    private val uiState = mutableStateOf(ShareUi())
+    private val uiState = mutableStateOf<ShareUi?>(null)
     private var imageUri: Uri? = null
+
+    /** 通知权限结果：授予 → 后台识别；拒绝 → 前台兜底 */
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                imageUri?.let { startBackgroundRecognition(it) }
+            } else {
+                Toast.makeText(this, "未授予通知权限，本次将在前台完成识别", Toast.LENGTH_LONG).show()
+                startForegroundRecognition()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         imageUri = intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        val uri = imageUri
+        when {
+            uri == null -> {
+                // 无图片：走前台兜底展示错误
+                startForegroundRecognition()
+                failWith("未获取到图片分享内容", null)
+            }
+            Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED -> {
+                // 首次分享：请求通知权限后决定后台/前台
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            else -> startBackgroundRecognition(uri)
+        }
+    }
+
+    /** 应用切入后台，Live Update 通知实时反馈识别进度 */
+    private fun startBackgroundRecognition(uri: Uri) {
+        RecognitionService.createChannel(this)
+        val service = Intent(this, RecognitionService::class.java)
+            .putExtra(RecognitionService.EXTRA_URI, uri.toString())
+        if (Build.VERSION.SDK_INT >= 26) {
+            startForegroundService(service)
+        } else {
+            startService(service)
+        }
+        // 立即切后台，进度由通知承载
+        finish()
+    }
+
+    /** 前台兜底（无通知权限时）：保留原有透明加载页流程 */
+    private fun startForegroundRecognition() {
+        uiState.value = ShareUi(Phase.ANALYZING, "正在识别图片…")
         setContent {
             AppTheme {
                 ShareOverlay(
-                    state = uiState.value,
+                    state = uiState.value ?: return@AppTheme,
                     onRetry = { imageUri?.let { process(it) } },
                     onOpenApp = { recordId ->
                         startActivity(
@@ -85,32 +132,26 @@ class ShareReceiveActivity : ComponentActivity() {
                 )
             }
         }
-        val uri = imageUri
-        if (uri == null) {
-            failWith("未获取到图片分享内容", null)
-        } else {
-            process(uri)
-        }
+        val uri = imageUri ?: return
+        process(uri)
     }
 
     private fun process(uri: Uri) {
-        uiState.value = ShareUi(Phase.ANALYZING, "正在识别图片…")
+        val recordId = UUID.randomUUID().toString()
         lifecycleScope.launch {
-            val recordId = UUID.randomUUID().toString()
             try {
-                // 1. 缩略图 + 压缩
-                val thumbPath = withContext(Dispatchers.IO) { ImageUtils.saveThumbnail(this@ShareReceiveActivity, uri, recordId) }
+                val thumbPath = withContext(Dispatchers.IO) {
+                    ImageUtils.saveThumbnail(this@ShareReceiveActivity, uri, recordId)
+                }
                 val base64 = withContext(Dispatchers.IO) {
                     ImageUtils.loadBase64Jpeg(this@ShareReceiveActivity, uri)
                 } ?: throw IllegalStateException("图片读取失败")
 
-                // 2. 设置检查
                 val settings = SettingsStore.load(this@ShareReceiveActivity)
                 if (settings.apiKey.isBlank() || settings.baseUrl.isBlank() || settings.model.isBlank()) {
                     throw IllegalStateException("尚未完成 AI 配置，请先打开应用设置")
                 }
 
-                // 3. AI 识别
                 uiState.value = ShareUi(Phase.ANALYZING, "AI 正在分析账单…")
                 val raw = AiClient.analyzeBill(
                     settings.baseUrl,
@@ -118,15 +159,14 @@ class ShareReceiveActivity : ComponentActivity() {
                     settings.model,
                     base64,
                     systemPrompt = AiClient.buildSystemPrompt(settings),
+                    reasoningEffort = settings.reasoningEffort.ifBlank { null },
                 ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
 
-                // 4. 映射 + 默认值 + 校验
                 val bill = finalizeBill(raw, settings)
                 val errors = QianjiDeeplink.validate(bill)
                 if (errors.isNotEmpty()) throw IllegalArgumentException(errors.first())
                 val deeplink = QianjiDeeplink.build(bill, settings.showQianjiResult)
 
-                // 5. 保存记录
                 HistoryStore.add(
                     this@ShareReceiveActivity,
                     HistoryRecord(
@@ -140,11 +180,20 @@ class ShareReceiveActivity : ComponentActivity() {
                     ),
                 )
 
-                // 6. 发送或转人工
                 if (settings.autoSend) {
                     val sent = QianjiDeeplink.send(this@ShareReceiveActivity, deeplink)
-                    updateRecord(recordId, bill, deeplink, thumbPath, if (sent) RecordStatus.SENT else RecordStatus.FAILED,
-                        if (sent) "" else "唤起钱迹失败，请确认已安装并登录钱迹")
+                    HistoryStore.update(
+                        this@ShareReceiveActivity,
+                        HistoryRecord(
+                            id = recordId,
+                            createdAt = System.currentTimeMillis(),
+                            thumbPath = thumbPath,
+                            bill = bill,
+                            deeplink = deeplink,
+                            status = if (sent) RecordStatus.SENT else RecordStatus.FAILED,
+                            detail = if (sent) "" else "唤起钱迹失败，请确认已安装并登录钱迹",
+                        ),
+                    )
                     if (sent) {
                         uiState.value = ShareUi(Phase.SUCCESS, "已发送到钱迹：¥${bill.money}", recordId)
                         delay(1200)
@@ -161,29 +210,12 @@ class ShareReceiveActivity : ComponentActivity() {
                     )
                     finish()
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 failWith(e.message ?: "未知错误", recordId)
             }
         }
-    }
-
-    private suspend fun updateRecord(
-        id: String, bill: Bill, deeplink: String, thumbPath: String?, status: Int, detail: String,
-    ) {
-        HistoryStore.update(
-            this@ShareReceiveActivity,
-            HistoryRecord(
-                id = id,
-                createdAt = System.currentTimeMillis(),
-                thumbPath = thumbPath,
-                bill = bill,
-                deeplink = deeplink,
-                status = status,
-                detail = detail,
-            ),
-        )
     }
 
     private fun failWith(message: String, recordId: String?) {
