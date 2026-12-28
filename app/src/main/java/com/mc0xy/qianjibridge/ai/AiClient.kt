@@ -101,7 +101,7 @@ object AiClient {
             }
         }
 
-    /** 测试连通性：GET {baseUrl}/models */
+    /** 测试连通性：GET {baseUrl}/models，区分成功/认证失败/地址可达 */
     suspend fun testConnection(baseUrl: String, apiKey: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -111,7 +111,13 @@ object AiClient {
                     .get()
                     .build()
                 client.newCall(request).execute().use { resp ->
-                    check(resp.isSuccessful) { "HTTP ${resp.code}" }
+                    when {
+                        resp.isSuccessful -> {}
+                        resp.code == 401 || resp.code == 403 ->
+                            throw IllegalStateException("认证失败（HTTP ${resp.code}），请检查 API Key")
+                        else ->
+                            throw IllegalStateException("地址可达，但服务返回 HTTP ${resp.code}（部分服务商不支持 /models，可忽略）")
+                    }
                 }
                 "连接成功"
             }

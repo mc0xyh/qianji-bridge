@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -65,12 +66,14 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
         contentPadding = PaddingValues(
             start = 12.dp, end = 12.dp,
             top = topPadding + 8.dp, bottom = 24.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { SmallTitle(text = "AI 服务") }
         item {
@@ -89,7 +92,8 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
                 SettingRow(
                     title = "模型",
                     summary = s.model.ifBlank { "请先选择服务商" },
-                    onClick = { if (s.providerId.isNotBlank()) onNavigate(Screen.Models) },
+                    onClick = { onNavigate(Screen.Models) },
+                    enabled = s.providerId.isNotBlank(),
                     endActions = { Text("›", style = MiuixTheme.textStyles.title3) },
                 )
                 DebouncedTextField(
@@ -116,6 +120,7 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
                 ) {
                     Button(
                         onClick = {
+                            if (testing) return@Button
                             if (s.baseUrl.isBlank()) {
                                 testResult = "请先填写 API 地址"
                             } else {
@@ -141,6 +146,22 @@ fun SettingsPage(topPadding: androidx.compose.ui.unit.Dp, onNavigate: (Screen) -
                             },
                         )
                     }
+                }
+                // 配置完整性内联校验提示（规范：错误引导需内联可见）
+                val missing = buildList {
+                    if (s.baseUrl.isBlank()) add("API 地址")
+                    if (s.apiKey.isBlank()) add("API Key")
+                    if (s.model.isBlank()) add("模型")
+                }
+                if (missing.isNotEmpty()) {
+                    Text(
+                        text = "配置未完成：缺少 ${missing.joinToString("、")}，分享识别功能暂不可用",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.error,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
                 }
             }
         }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,6 +55,7 @@ fun ProviderPickerPage(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .padding(top = padding.calculateTopPadding()),
         ) {
             TextField(
@@ -63,11 +66,16 @@ fun ProviderPickerPage(onBack: () -> Unit) {
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
-            val filtered = providers
-                ?.filter {
-                    query.isBlank() || it.name.orEmpty().contains(query, true) || it.id.orEmpty().contains(query, true)
-                }
-                .orEmpty()
+            // 重过滤缓存于 remember，避免每次重组都全量过滤
+            val filtered = remember(providers, query) {
+                providers
+                    ?.filter {
+                        query.isBlank() ||
+                            it.name.orEmpty().contains(query, true) ||
+                            it.id.orEmpty().contains(query, true)
+                    }
+                    .orEmpty()
+            }
             if (loadError != null) {
                 Column(Modifier.padding(24.dp)) {
                     Text("加载失败：$loadError", color = MiuixTheme.colorScheme.error)
@@ -129,6 +137,7 @@ fun ModelPickerPage(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .padding(top = padding.calculateTopPadding()),
         ) {
             TextField(
@@ -158,9 +167,14 @@ fun ModelPickerPage(onBack: () -> Unit) {
                 return@Scaffold
             }
 
-            val all = if (s.visionOnly) ModelsDevRepository.visionModels(provider) else provider.models.values.toList()
-            val filtered = all.filter {
-                query.isBlank() || (it.name ?: it.id).contains(query, true) || it.id.contains(query, true)
+            // 过滤/排序结果缓存于 remember，键为真实输入（规范：重过滤移出列表组合）
+            val all = remember(provider, s.visionOnly) {
+                if (s.visionOnly) ModelsDevRepository.visionModels(provider) else provider.models.values.toList()
+            }
+            val filtered = remember(all, query) {
+                all.filter {
+                    query.isBlank() || (it.name ?: it.id).contains(query, true) || it.id.contains(query, true)
+                }
             }
             if (all.isEmpty() && s.visionOnly) {
                 Text(

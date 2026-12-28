@@ -70,6 +70,7 @@ fun SettingRow(
     title: String,
     summary: String? = null,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
     startAction: (@Composable () -> Unit)? = null,
     endActions: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -79,6 +80,7 @@ fun SettingRow(
         startAction = startAction,
         endActions = endActions,
         onClick = onClick,
+        enabled = enabled,
     )
 }
 
@@ -94,7 +96,7 @@ fun SwitchRow(title: String, summary: String? = null, checked: Boolean, onChange
     )
 }
 
-/** 防抖文本输入框：停止输入 500ms 后提交 */
+/** 防抖文本输入框：停止输入 500ms 后提交；值未变化时不触发提交 */
 @OptIn(FlowPreview::class)
 @Composable
 fun DebouncedTextField(
@@ -106,10 +108,11 @@ fun DebouncedTextField(
     textStyle: TextStyle = MiuixTheme.textStyles.main,
 ): TextFieldState {
     val state = rememberTextFieldState(initial)
+    val initialText = remember { initial }
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }
             .debounce(500)
-            .collect { onCommit(it) }
+            .collect { if (it != initialText) onCommit(it) }
     }
     TextField(
         state = state,

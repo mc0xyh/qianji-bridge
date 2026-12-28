@@ -54,12 +54,19 @@ object ModelsDevRepository {
 
     private fun cacheFile(context: Context) = File(context.filesDir, "models_dev_cache.json")
 
+    /** 内存级解析缓存：避免每次进入选择页都重复读盘 + 解析大 JSON */
+    @Volatile
+    private var memoryCache: List<ModelsDevProvider>? = null
+
     /**
-     * 获取提供商快照。优先读缓存文件；force 或无缓存时从 models.dev 拉取；
-     * 网络失败时回退到 assets 内置快照（离线兜底）。
+     * 获取提供商快照。优先读内存缓存；无内存缓存时读磁盘缓存；
+     * force 或无缓存时从 models.dev 拉取；网络失败时回退到 assets 内置快照（离线兜底）。
      */
     suspend fun snapshot(context: Context, force: Boolean = false): Result<List<ModelsDevProvider>> =
         withContext(Dispatchers.IO) {
+            val mem = memoryCache
+            if (!force && mem != null) return@withContext Result.success(mem)
+
             val cache = cacheFile(context)
             val fromCache = runCatching {
                 if (cache.exists()) decodeAny(cache.readText()) else null
@@ -90,6 +97,7 @@ object ModelsDevRepository {
                 providers
                     .filter { it.models.isNotEmpty() }
                     .sortedBy { it.name?.lowercase() ?: it.id?.lowercase().orEmpty() }
+                    .also { memoryCache = it }
             }
         }
 
