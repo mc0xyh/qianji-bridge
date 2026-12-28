@@ -87,6 +87,9 @@ object AiClient {
                 append("\n7. accountname 必须从以下钱迹资产中选择（原样输出其中一个）：")
                 append(settings.customAccounts.joinToString("、"))
             }
+            if (!settings.recognizeCoupon) {
+                append("\n8. 不要提取优惠券/满减信息：coupon 恒为 null，金额直接取实付价。")
+            }
         }
         return base + extra
     }
@@ -409,6 +412,7 @@ fun finalizeBill(raw: Bill, settings: AppSettings): Bill {
         catename = matchedCate ?: raw.catename,
         bookname = raw.bookname ?: settings.defaultBook.takeIf { it.isNotBlank() },
         accountname = matchedAccount ?: raw.accountname ?: settings.defaultAccount.takeIf { it.isNotBlank() },
+        coupon = if (settings.recognizeCoupon) raw.coupon else null,
         tags = emptyList(),
     )
 }

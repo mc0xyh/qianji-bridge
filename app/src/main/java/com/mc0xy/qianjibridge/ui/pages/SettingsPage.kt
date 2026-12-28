@@ -282,6 +282,12 @@ fun SettingsPage(
                     onClick = { editingField = "prompt" },
                 )
                 SwitchPreference(
+                    checked = s.recognizeCoupon,
+                    onCheckedChange = { v -> scope.launch { SettingsStore.setRecognizeCoupon(context, v); reload() } },
+                    title = "识别优惠券",
+                    summary = "开启后 AI 提取红包/满减抵扣金额并写入账单；关闭则不提取",
+                )
+                SwitchPreference(
                     checked = s.visionOnly,
                     onCheckedChange = { v -> scope.launch { SettingsStore.setVisionOnly(context, v); reload() } },
                     title = "仅显示支持图片的模型",

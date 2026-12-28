@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
@@ -84,6 +85,8 @@ class ShareReceiveActivity : ComponentActivity() {
      * 拷贝在 IO 协程执行（大图不卡主线程），完成后立即 finish 回到发送方。
      */
     private fun dispatchBackground(uri: Uri) {
+        // 分享瞬间立即出通知与 Status Chip，不等拷贝与服务启动
+        RecognitionService.showInitialNotification(this)
         // 拷贝期间给一个极轻的视觉反馈（通常几百毫秒，几乎一闪而过）
         uiState.value = ShareUi(Phase.ANALYZING, "正在接收图片…")
         setContent {
@@ -303,7 +306,10 @@ private fun ShareOverlay(
             ) {
                 when (state.phase) {
                     Phase.ANALYZING -> {
-                        CircularProgressIndicator(modifier = Modifier.height(48.dp))
+                        InfiniteProgressIndicator(
+                            modifier = Modifier.size(48.dp),
+                            color = MiuixTheme.colorScheme.primary,
+                        )
                         Spacer(Modifier.height(16.dp))
                         Text(text = state.message, style = MiuixTheme.textStyles.main)
                     }

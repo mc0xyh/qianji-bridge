@@ -91,6 +91,7 @@ fun EditBillPage(
     var rawResponse by remember { mutableStateOf("") }
     var usageText by remember { mutableStateOf("") }
     var imageSuspect by remember { mutableStateOf(false) }
+    var recognizeCoupon by remember { mutableStateOf(true) }
     var showRaw by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -115,6 +116,7 @@ fun EditBillPage(
             "提示 ${u.promptTokens} · 生成 ${u.completionTokens} · 共计 ${u.totalTokens} tokens"
         }.orEmpty()
         imageSuspect = rec?.imageSuspect == true
+        recognizeCoupon = settings.recognizeCoupon
         val bill = rec?.bill ?: Bill()
         typeIndex = Bill.TAB_TYPES.indexOf(bill.type).coerceAtLeast(0)
         moneyState.initWith(bill.money)
@@ -343,7 +345,7 @@ fun EditBillPage(
                                 accountname = accountState.text.toString().trim().takeIf { it.isNotEmpty() },
                                 accountname2 = account2State.text.toString().trim().takeIf { it.isNotEmpty() },
                                 fee = feeState.text.toString().trim().takeIf { it.isNotEmpty() },
-                                coupon = couponState.text.toString().trim().takeIf { it.isNotEmpty() },
+                                coupon = if (recognizeCoupon) couponState.text.toString().trim().takeIf { it.isNotEmpty() } else null,
                                 tags = emptyList(),
                             ),
                             showQianjiResult,

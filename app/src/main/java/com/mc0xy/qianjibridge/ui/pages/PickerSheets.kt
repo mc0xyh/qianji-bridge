@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -36,7 +37,7 @@ import com.mc0xy.qianjibridge.ui.components.TwoFieldEditDialog
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
@@ -117,7 +118,10 @@ fun ProviderSheet(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.height(44.dp))
+                    InfiniteProgressIndicator(
+                            modifier = Modifier.size(44.dp),
+                            color = MiuixTheme.colorScheme.primary,
+                        )
                     Spacer(Modifier.height(12.dp))
                     Text("正在加载 models.dev 数据…", style = MiuixTheme.textStyles.main)
                 }
@@ -248,7 +252,10 @@ fun ModelSheet(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.height(44.dp))
+                    InfiniteProgressIndicator(
+                            modifier = Modifier.size(44.dp),
+                            color = MiuixTheme.colorScheme.primary,
+                        )
                     Spacer(Modifier.height(12.dp))
                     Text("正在从服务商拉取模型列表…", style = MiuixTheme.textStyles.main)
                 }

@@ -340,5 +340,28 @@ class RecognitionService : Service() {
             ).apply { description = "分享图片后后台 AI 识别的实时进度" }
             NotificationManagerCompat.from(context).createNotificationChannel(channel)
         }
+
+        /**
+         * 分享瞬间立即 posting 初始进度通知（含状态条状标签），不等图片拷贝与服务启动——
+         * 否则拷贝大图期间通知栏没有任何反馈，Live Update 卡片出现明显延迟。
+         * 服务启动后以同一 NOTIF_ID 接管更新。
+         */
+        fun showInitialNotification(context: Context) {
+            createChannel(context)
+            runCatching {
+                val builder = Notification.Builder(context, CHANNEL_ID)
+                    .setContentTitle("正在识别账单…")
+                    .setContentText("钱迹桥正在后台分析你分享的图片")
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setProgress(0, 0, true)
+                if (Build.VERSION.SDK_INT >= 36) {
+                    builder.setRequestPromotedOngoing(true)
+                    builder.setShortCriticalText("准备中")
+                }
+                NotificationManagerCompat.from(context).notify(NOTIF_ID, builder.build())
+            }
+        }
     }
 }
