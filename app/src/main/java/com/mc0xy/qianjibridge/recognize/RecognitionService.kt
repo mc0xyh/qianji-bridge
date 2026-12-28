@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationManagerCompat
@@ -30,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 /**
@@ -43,12 +43,13 @@ class RecognitionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val uriString = intent?.getStringExtra(EXTRA_URI)
-        if (uriString.isNullOrEmpty()) {
+        val filePath = intent?.getStringExtra(EXTRA_FILE)
+        if (filePath.isNullOrEmpty()) {
             stopSelf()
             return START_NOT_STICKY
         }
         createChannel(this)
+        ImageUtils.cleanStaleCache(this)
         // 立即进入前台（shortService 要求尽快 startForeground）
         val start = buildNotification(
             title = "正在识别账单…",
@@ -63,17 +64,18 @@ class RecognitionService : Service() {
             startForeground(NOTIF_ID, start)
         }
 
-        val uri = Uri.parse(uriString)
+        val file = File(filePath)
         val recordId = UUID.randomUUID().toString()
         scope.launch {
             try {
                 update("正在读取图片…", 5, ongoing = true)
-                val thumbPath = withContext(Dispatchers.IO) {
-                    ImageUtils.saveThumbnail(this@RecognitionService, uri, recordId)
+                if (!file.exists() || file.length() <= 0L) {
+                    throw IllegalStateException("分享的图片缓存不存在，请重试分享")
                 }
-                val base64 = withContext(Dispatchers.IO) {
-                    ImageUtils.loadBase64Jpeg(this@RecognitionService, uri)
-                } ?: throw IllegalStateException("图片读取失败")
+                val thumbPath = withContext(Dispatchers.IO) {
+                    ImageUtils.saveThumbnail(file, File(filesDir, "thumbs"), recordId)
+                }
+                val base64 = withContext(Dispatchers.IO) { ImageUtils.loadBase64Jpeg(file) }
 
                 val settings = SettingsStore.load(this@RecognitionService)
                 if (settings.apiKey.isBlank() || settings.baseUrl.isBlank() || settings.model.isBlank()) {
@@ -250,7 +252,7 @@ class RecognitionService : Service() {
     }
 
     companion object {
-        const val EXTRA_URI = "extra_uri"
+        const val EXTRA_FILE = "extra_file"
         private const val CHANNEL_ID = "recognition"
         private const val NOTIF_ID = 1001
 

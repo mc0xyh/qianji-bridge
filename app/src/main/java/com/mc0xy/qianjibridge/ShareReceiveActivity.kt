@@ -52,6 +52,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.io.File
 import java.util.UUID
 
 private enum class Phase { ANALYZING, SUCCESS, FAILED }
@@ -71,10 +72,10 @@ class ShareReceiveActivity : ComponentActivity() {
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
-                imageUri?.let { startBackgroundRecognition(it) }
+                imageUri?.let { dispatchBackground(it) }
             } else {
                 Toast.makeText(this, "未授予通知权限，本次将在前台完成识别", Toast.LENGTH_LONG).show()
-                startForegroundRecognition()
+                startForegroundRecognition(imageUri, presetError = null)
             }
         }
 
@@ -82,28 +83,35 @@ class ShareReceiveActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         imageUri = intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-        val uri = imageUri
         when {
-            uri == null -> {
-                // 无图片：走前台兜底展示错误
-                startForegroundRecognition()
-                failWith("未获取到图片分享内容", null)
-            }
+            imageUri == null -> startForegroundRecognition(null, presetError = "未获取到图片分享内容")
             Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED -> {
                 // 首次分享：请求通知权限后决定后台/前台
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            else -> startBackgroundRecognition(uri)
+            else -> dispatchBackground(imageUri!!)
         }
     }
 
-    /** 应用切入后台，Live Update 通知实时反馈识别进度 */
-    private fun startBackgroundRecognition(uri: Uri) {
+    /**
+     * 应用切入后台，Live Update 通知实时反馈识别进度。
+     * 关键：必须在 Activity 存活期间把图片拷贝到私有目录——
+     * 发送方授予的临时 URI 读权限会随本 Activity 结束被回收，
+     * 后台服务直接读原始 URI 会抛 SecurityException 导致“图片读取失败”。
+     */
+    private fun dispatchBackground(uri: Uri) {
+        val local = try {
+            ImageUtils.copyToCache(this, uri)
+        } catch (e: IllegalStateException) {
+            // 拷贝失败：保留在前台，把真实原因展示给用户
+            startForegroundRecognition(uri, presetError = e.message)
+            return
+        }
         RecognitionService.createChannel(this)
         val service = Intent(this, RecognitionService::class.java)
-            .putExtra(RecognitionService.EXTRA_URI, uri.toString())
+            .putExtra(RecognitionService.EXTRA_FILE, local.absolutePath)
         if (Build.VERSION.SDK_INT >= 26) {
             startForegroundService(service)
         } else {
@@ -113,39 +121,44 @@ class ShareReceiveActivity : ComponentActivity() {
         finish()
     }
 
-    /** 前台兜底（无通知权限时）：保留原有透明加载页流程 */
-    private fun startForegroundRecognition() {
-        uiState.value = ShareUi(Phase.ANALYZING, "正在识别图片…")
+    /** 前台兜底（无通知权限或拷贝失败时）：保留透明加载页流程 */
+    private fun startForegroundRecognition(uri: Uri?, presetError: String?) {
+        uiState.value = when {
+            presetError != null -> ShareUi(Phase.FAILED, presetError)
+            else -> ShareUi(Phase.ANALYZING, "正在识别图片…")
+        }
         setContent {
             AppTheme {
-                ShareOverlay(
-                    state = uiState.value ?: return@AppTheme,
-                    onRetry = { imageUri?.let { process(it) } },
-                    onOpenApp = { recordId ->
-                        startActivity(
-                            Intent(this, MainActivity::class.java)
-                                .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, recordId)
-                        )
-                        finish()
-                    },
-                    onClose = { finish() },
-                )
+                uiState.value?.let { state ->
+                    ShareOverlay(
+                        state = state,
+                        onRetry = { imageUri?.let { process(it) } },
+                        onOpenApp = { recordId ->
+                            startActivity(
+                                Intent(this, MainActivity::class.java)
+                                    .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, recordId)
+                            )
+                            finish()
+                        },
+                        onClose = { finish() },
+                    )
+                }
             }
         }
-        val uri = imageUri ?: return
-        process(uri)
+        if (uri != null && presetError == null) {
+            process(uri)
+        }
     }
 
     private fun process(uri: Uri) {
         val recordId = UUID.randomUUID().toString()
         lifecycleScope.launch {
             try {
+                val local = withContext(Dispatchers.IO) { ImageUtils.copyToCache(this@ShareReceiveActivity, uri) }
                 val thumbPath = withContext(Dispatchers.IO) {
-                    ImageUtils.saveThumbnail(this@ShareReceiveActivity, uri, recordId)
+                    ImageUtils.saveThumbnail(local, File(filesDir, "thumbs"), recordId)
                 }
-                val base64 = withContext(Dispatchers.IO) {
-                    ImageUtils.loadBase64Jpeg(this@ShareReceiveActivity, uri)
-                } ?: throw IllegalStateException("图片读取失败")
+                val base64 = withContext(Dispatchers.IO) { ImageUtils.loadBase64Jpeg(local) }
 
                 val settings = SettingsStore.load(this@ShareReceiveActivity)
                 if (settings.apiKey.isBlank() || settings.baseUrl.isBlank() || settings.model.isBlank()) {
