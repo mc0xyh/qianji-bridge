@@ -230,7 +230,7 @@ fun EditBillPage(
                     text = "时间留空取当前时间 · 分类一二级用「 · 」分隔（如 三餐 · 午餐）· 优惠券为红包/满减抵扣额（已含在金额内）",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp, end = 4.dp),
                 )
             }
 
@@ -258,7 +258,7 @@ fun EditBillPage(
                         text = "逗号分隔；标签需已存在于钱迹，否则记账会被拒绝",
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp, end = 4.dp),
                     )
                 }
             }
@@ -289,9 +289,7 @@ fun EditBillPage(
                             TextButton(
                                 text = if (showRaw) "收起原始返回" else "查看原始返回",
                                 onClick = { showRaw = !showRaw },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.textButtonColors(
                                     color = Color.Transparent,
                                     textColor = MiuixTheme.colorScheme.primary,
@@ -461,10 +459,10 @@ fun EditBillPage(
     }
 }
 
-/** 小节标题：与 Card 行文字缩进对齐（gutter 12 + 卡内边距 16 = 28dp） */
+/** 小节标题：组间加大间距（top 12 + 列表 12 = 24dp），与组内字段贴紧（bottom 0） */
 @Composable
 private fun SectionTitleCompat(text: String) {
-    SmallTitle(text = text, insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+    SmallTitle(text = text, insideMargin = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 0.dp))
 }
 
 /** 不透明页面输入字段：普通 TextField（GlassTextField 仅用于玻璃对话框/Sheet），标签作占位符 */
@@ -481,9 +479,7 @@ private fun Field(
         useLabelAsPlaceholder = true,
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = modifier.fillMaxWidth(),
     )
 }
 
