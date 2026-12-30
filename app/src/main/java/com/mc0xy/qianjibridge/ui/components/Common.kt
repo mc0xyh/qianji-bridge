@@ -244,7 +244,7 @@ fun SettingsEditDialog(
         onDismissRequest = onDismiss,
     ) {
         Column {
-            TextField(
+            GlassTextField(
                 state = draft,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
@@ -367,7 +367,7 @@ fun TwoFieldEditDialog(
         onDismissRequest = onDismiss,
     ) {
         Column {
-            TextField(
+            GlassTextField(
                 state = draft1,
                 label = label1,
                 useLabelAsPlaceholder = true,
@@ -376,7 +376,7 @@ fun TwoFieldEditDialog(
                     .fillMaxWidth()
                     .padding(vertical = 6.dp),
             )
-            TextField(
+            GlassTextField(
                 state = draft2,
                 label = label2,
                 useLabelAsPlaceholder = true,

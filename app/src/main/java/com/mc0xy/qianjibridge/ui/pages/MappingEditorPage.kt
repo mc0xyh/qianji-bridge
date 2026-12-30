@@ -38,7 +38,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -94,7 +94,7 @@ fun NameListEditorPage(
             item(key = "addTitle") { SectionTitle(text = "添加") }
             item(key = "addCard") {
                 Card {
-                    GlassTextField(
+                    TextField(
                         state = inputState,
                         label = "名称（需与钱迹中完全一致）",
                         useLabelAsPlaceholder = true,
