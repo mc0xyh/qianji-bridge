@@ -32,6 +32,7 @@ data class AiExtraction(
     val catename: String? = null,
     val accountname: String? = null,
     @SerialName("accountname2") val accountName2: String? = null,
+    val fee: JsonElement? = null,
     val coupon: JsonElement? = null,
     val tags: List<String> = emptyList(),
     /** 模型判定图片不是账单时输出的错误标记 */
@@ -59,49 +60,51 @@ object AiClient {
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
-    /** 内置基础提示词（不含清单注入），「编辑完整提示词」恢复默认时使用 */
+    /** 内置基础提示词（不含清单与优惠券规则注入），「编辑完整提示词」恢复默认时使用 */
     internal val PROMPT = """
         你是记账信息提取助手。请仔细查看这张图片（可能是支付/收款截图、账单明细、购物小票或转账记录），提取账单信息。
         只输出一个 JSON 对象，不要输出任何其他文字、解释或 markdown 代码块标记。格式：
-        {"type":"expense|income|transfer|repayment|reimburse","money":金额数字,"time":"yyyy-MM-dd HH:mm:ss 或 null","remark":"简短备注","catename":"分类","accountname":"支付账户","accountname2":"转入账户（仅转账）","coupon":优惠抵扣金额或 null,"tags":["标签"]}
+        {"type":"expense|income|transfer|repayment|reimburse","money":金额数字,"time":"yyyy-MM-dd HH:mm:ss 或 null","remark":"简短备注","catename":"分类","accountname":"支付账户","accountname2":"转入账户（仅转账）","fee":手续费或 null,"coupon":优惠抵扣金额或 null,"tags":["标签"]}
         规则：
         0. 防编造（最重要）：只提取图片中【真实可见】的信息。图中不存在或看不清的字段一律输出 null，严禁根据常识猜测或编造金额、商户、时间、分类。宁可留空，不可编造。
         0.1 若图片不是支付/收款/账单/转账/小票类截图，输出 {"error":"not_bill"}，其余字段全为 null。
         1. type：普通消费=expense，收入/收款=income，转账=transfer，信用卡还款=repayment，报销=reimburse。
-        2. money 必须是图片中实际显示的金额数字（去掉货币符号和千分位逗号），这是最重要的字段；图片中完全没有金额时输出 null。
+        2. money 必须是图片中实际显示的金额数字（去掉货币符号、负号和千分位逗号），这是最重要的字段；图片中完全没有金额时输出 null。
         3. time 为图片中显示的交易时间，原图没有时间时输出 null，不要用当前时间代替。
-        4. catename 按图片中的消费内容给出分类建议（如：餐饮、交通、购物、咖啡、话费、房租、工资、红包、日用）。catename 支持一二级分类，一二级之间用 /::/ 分隔（如 三餐/::/午餐）；若下方给出了分类清单，必须从清单中原样选择（保持清单原文格式，可能是一级或一二级）。
-        5. accountname 为图片中显示的支付渠道（如：微信支付、支付宝、某银行），图片没显示时为 null。
-        6. coupon 为优惠抵扣金额（红包/满减/折扣实际抵掉的金额），必须是纯数字，图片中没有优惠信息时为 null。若图片同时显示原价与实付价，money 取实付价、coupon 取抵扣差额。
-        7. tags 恒为空数组。
+        4. catename 按图片中的消费内容给出分类建议（如：餐饮、交通、购物、咖啡、话费、房租、工资、红包、日用）。转账/还款不需要分类，输出 null。catename 支持一二级分类，一二级之间用 /::/ 分隔（如 三餐/::/午餐）；若下方给出了分类清单，必须从清单中原样选择。
+        5. accountname 为图片中显示的支付渠道（如：微信支付、支付宝、某银行），图片没显示时为 null。转账/还款时 accountname 为转出账户，accountname2 为转入账户；若带手续费，money 必须为【含手续费】的总转出金额，fee 为手续费数字（无手续费则为 null）。
+        6. tags 恒为空数组。
     """.trimIndent()
 
     /**
      * 组装 system prompt。
      * 用户自定义的完整提示词（customPrompt 非空）整体生效、不再追加注入——
      * 编辑器预填的是当前完整生效文本，用户保存什么就发什么；
-     * 留空则使用内置默认 + 分类/账户清单/优惠券规则自动注入。
+     * 留空则使用内置默认 + 优惠券规则与分类/账户清单自动注入。
      */
     fun buildSystemPrompt(settings: com.mc0xy.qianjibridge.data.AppSettings): String {
         settings.customPrompt.trim().takeIf { it.isNotEmpty() }?.let { return it }
         return defaultFullSystemPrompt(settings)
     }
 
-    /** 默认完整提示词 = 内置基础提示词 + 清单注入（编辑器预填与「恢复默认」的基准） */
+    /** 默认完整提示词 = 内置基础提示词 + 优惠券规则 + 清单注入（编辑器预填与「恢复默认」的基准） */
     fun defaultFullSystemPrompt(settings: com.mc0xy.qianjibridge.data.AppSettings): String =
         PROMPT + buildExtras(settings)
 
     private fun buildExtras(settings: com.mc0xy.qianjibridge.data.AppSettings): String = buildString {
+        var nextNum = 7
+        if (settings.recognizeCoupon) {
+            append("\n${nextNum++}. coupon 为优惠抵扣金额（红包/满减/折扣实际抵掉的金额），必须是纯数字，无优惠时为 null。注意：钱迹规定 money 必须【包含】coupon（如原价 25、红包抵扣 5、实付 20，应输出 money:25, coupon:5），且 coupon 必须 <= money；若存在 fee 则 coupon 输出 null。")
+        } else {
+            append("\n${nextNum++}. 不要提取优惠券/满减信息：coupon 恒为 null，money 直接取实付金额。")
+        }
         if (settings.customCategories.isNotEmpty()) {
-            append("\n6. catename 必须从以下钱迹分类中选择（原样输出其中一个）：")
+            append("\n${nextNum++}. catename 必须从以下钱迹分类中选择（原样输出其中一个）：")
             append(settings.customCategories.joinToString("、"))
         }
         if (settings.customAccounts.isNotEmpty()) {
-            append("\n7. accountname 必须从以下钱迹资产中选择（原样输出其中一个）：")
+            append("\n${nextNum++}. accountname（以及转账时的 accountname2）必须从以下钱迹资产中选择（原样输出其中一个）：")
             append(settings.customAccounts.joinToString("、"))
-        }
-        if (!settings.recognizeCoupon) {
-            append("\n8. 不要提取优惠券/满减信息：coupon 恒为 null，金额直接取实付价。")
         }
     }
 
@@ -202,10 +205,12 @@ object AiClient {
                     put("model", model)
                     if (reasoningEffort.isNullOrBlank()) {
                         put("temperature", 0.1)
+                        put("max_tokens", 256)
                     } else {
                         put("reasoning_effort", reasoningEffort)
+                        // 推理模型思考过程会消耗输出 token，留足余量避免 content 被截断为空
+                        put("max_tokens", 512)
                     }
-                    put("max_tokens", 64)
                     put("messages", buildJsonArray {
                         add(buildJsonObject {
                             put("role", "user")
@@ -383,9 +388,19 @@ object AiClient {
             else -> Bill.TYPE_EXPENSE
         }
 
-        val coupon = extraction.coupon?.let { el ->
-            (el as? JsonPrimitive)?.content?.trim()?.replace(",", "")?.takeIf { it.toDoubleOrNull() ?: 0.0 > 0 }
+        val fee = extraction.fee?.let { el ->
+            (el as? JsonPrimitive)?.content?.trim()?.replace(",", "")?.takeIf { (it.toDoubleOrNull() ?: 0.0) > 0 }
                 ?.let { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() }
+        }
+
+        val coupon = if (fee != null) {
+            // 钱迹文档：已存在 fee 时 coupon 会被忽略
+            null
+        } else {
+            extraction.coupon?.let { el ->
+                (el as? JsonPrimitive)?.content?.trim()?.replace(",", "")?.takeIf { (it.toDoubleOrNull() ?: 0.0) > 0 }
+                    ?.let { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() }
+            }
         }
 
         return AiAnalysis(
@@ -397,6 +412,7 @@ object AiClient {
                 catename = extraction.catename?.trim()?.takeIf { it.isNotEmpty() },
                 accountname = extraction.accountname?.trim()?.takeIf { it.isNotEmpty() },
                 accountname2 = extraction.accountName2?.trim()?.takeIf { it.isNotEmpty() },
+                fee = fee,
                 coupon = coupon,
                 tags = extraction.tags.map { it.trim() }.filter { it.isNotEmpty() },
             ),
@@ -409,24 +425,29 @@ object AiClient {
 
 /**
  * 应用用户设置：清单匹配 + 默认账本/资产/标签。
- * AI 输出的 catename/accountname 与用户维护的钱迹真实清单做匹配（原样优先，其次包含匹配）。
+ * 严格遵循钱迹精确匹配约束：优先精确匹配（忽略大小写），
+ * 仅在包含匹配结果**唯一无歧义**时才采用，避免把「招行」错配到任意第一张银行卡。
  */
 fun finalizeBill(raw: Bill, settings: AppSettings): Bill {
     fun match(list: List<String>, value: String?): String? {
         val v = value?.trim().orEmpty()
         if (v.isEmpty() || list.isEmpty()) return null
-        return list.firstOrNull { it == v }
-            ?: list.firstOrNull { v.contains(it, ignoreCase = true) || it.contains(v, ignoreCase = true) }
+        list.firstOrNull { it.equals(v, ignoreCase = true) }?.let { return it }
+        val candidates = list.filter { it.contains(v, ignoreCase = true) || v.contains(it, ignoreCase = true) }
+        return candidates.singleOrNull()
     }
-    val matchedCate = match(settings.customCategories, raw.catename)
+    val needsSecond = Bill.needsSecondAccount(raw.type)
+    val matchedCate = if (needsSecond) null else match(settings.customCategories, raw.catename)
     val matchedAccount = match(settings.customAccounts, raw.accountname)
-    // 默认不带标签：钱迹要求标签必须已存在，否则整笔记账被拒绝；
-    // AI 建议的标签不注入，仅在手动编辑页由用户显式填写
+    val matchedAccount2 = if (needsSecond) match(settings.customAccounts, raw.accountname2) else null
+    // 默认不带标签：钱迹要求标签必须已存在且未归档，否则整笔记账被拒绝
     return raw.copy(
-        catename = matchedCate ?: raw.catename,
+        catename = if (needsSecond) null else (matchedCate ?: raw.catename),
         bookname = raw.bookname ?: settings.defaultBook.takeIf { it.isNotBlank() },
         accountname = matchedAccount ?: raw.accountname ?: settings.defaultAccount.takeIf { it.isNotBlank() },
-        coupon = if (settings.recognizeCoupon) raw.coupon else null,
+        accountname2 = if (needsSecond) (matchedAccount2 ?: raw.accountname2) else null,
+        fee = if (needsSecond) raw.fee else null,
+        coupon = if (settings.recognizeCoupon && (!needsSecond || raw.fee.isNullOrBlank())) raw.coupon else null,
         tags = emptyList(),
     )
 }

@@ -64,7 +64,18 @@ object HistoryStore {
 
     private suspend fun write(context: Context, records: List<HistoryRecord>) = withContext(Dispatchers.IO) {
         runCatching {
-            file(context).writeText(json.encodeToString(ListSerializer(HistoryRecord.serializer()), records))
+            val target = file(context)
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            val content = json.encodeToString(ListSerializer(HistoryRecord.serializer()), records)
+            tmp.outputStream().use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(target)) {
+                // 部分文件系统在目标已存在时 renameTo 会返回 false，兜底覆盖
+                target.writeText(content, Charsets.UTF_8)
+                tmp.delete()
+            }
         }
     }
 

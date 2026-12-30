@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.miuix.preference)
     implementation(libs.miuix.icons.symbol)
     implementation(libs.miuix.glass)
+    implementation(libs.miuix.nav)
 
     testImplementation(libs.junit)
 }

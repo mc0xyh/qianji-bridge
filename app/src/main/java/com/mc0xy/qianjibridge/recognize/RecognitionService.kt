@@ -154,44 +154,54 @@ class RecognitionService : Service() {
                 )
 
                 update("正在发送到钱迹…", 85, ongoing = true, chip = "发送中")
-                if (settings.autoSend) {
+                if (settings.autoSend && !analysis.imageSuspect) {
                     // Android 10+ 限制后台直接唤起其他应用（拦截无异常、静默失败）：
-                    // 先调起钱迹桥主界面（singleTask 复用已有实例），主界面回到前台后在
-                    // onResume 中转发 deeplink 给钱迹；若系统拦截了这次后台调起，
-                    // 点按下方通知同样会打开主界面并发送
+                    // 先把状态保持为 PENDING，由 MainActivity 真正调用 QianjiDeeplink.send() 后再回写 SENT/FAILED，
+                    // 避免历史页出现「实际未发送却显示已发送」的假状态。
                     val routed = runCatching {
                         startActivity(
                             Intent(this@RecognitionService, MainActivity::class.java)
                                 .putExtra(MainActivity.EXTRA_SEND_DEEPLINK, deeplink)
+                                .putExtra(MainActivity.EXTRA_SEND_RECORD_ID, recordId)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
                     }.isSuccess
                     updateRecord(
-                        recordId, bill, deeplink, thumbPath, RecordStatus.SENT,
-                        if (routed) "识别完成 · 打开钱迹桥后自动跳转钱迹" else "识别完成 · 请点按通知发送到钱迹",
+                        recordId, bill, deeplink, thumbPath, RecordStatus.PENDING,
+                        if (routed) "识别完成 · 等待跳转钱迹" else "识别完成 · 请点按通知发送到钱迹",
                         analysis.rawContent, analysis.usage, analysis.imageSuspect, image.kb,
                     )
                     finishNotification(
                         title = "识别完成",
                         text = "¥${bill.money}　${bill.displayCatename} · 点按通知发送到钱迹",
-                        chip = "已完成",
+                        chip = "待发送",
                         editRecordId = null,
                         keepOngoing = routed,
                         tapDeeplink = deeplink,
+                        tapRecordId = recordId,
                     )
                 } else {
+                    val reasonText = if (analysis.imageSuspect) {
+                        "疑似未收到图片，请点击人工核对"
+                    } else {
+                        "¥${bill.money}　${bill.displayCatename} · 点击手动编辑"
+                    }
                     finishNotification(
-                        title = "识别完成，待确认",
-                        text = "¥${bill.money}　${bill.displayCatename} · 点击手动编辑",
+                        title = if (analysis.imageSuspect) "结果待核对" else "识别完成，待确认",
+                        text = reasonText,
                         chip = "待确认",
                         editRecordId = recordId,
                         keepOngoing = false,
                     )
-                    startActivity(
-                        Intent(this@RecognitionService, MainActivity::class.java)
-                            .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, recordId)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
+                    if (!analysis.imageSuspect) {
+                        runCatching {
+                            startActivity(
+                                Intent(this@RecognitionService, MainActivity::class.java)
+                                    .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, recordId)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -211,6 +221,11 @@ class RecognitionService : Service() {
                     keepOngoing = false,
                 )
             } finally {
+                // 识别结束后立即清理临时分享原图，避免占用 cacheDir
+                if (file.exists()) {
+                    val deleted = file.delete()
+                    if (!deleted) Unit
+                }
                 // DETACH：保留最终结果通知
                 stopForeground(STOP_FOREGROUND_DETACH)
                 stopSelf()
@@ -272,12 +287,23 @@ class RecognitionService : Service() {
         editRecordId: String?,
         keepOngoing: Boolean,
         tapDeeplink: String? = null,
+        tapRecordId: String? = null,
     ) {
-        notifyInternal(title = title, text = text, progress = 100, ongoing = keepOngoing, editRecordId = editRecordId, chip = chip, tapDeeplink = tapDeeplink)
+        notifyInternal(
+            title = title,
+            text = text,
+            progress = 100,
+            ongoing = keepOngoing,
+            editRecordId = editRecordId,
+            chip = chip,
+            tapDeeplink = tapDeeplink,
+            tapRecordId = tapRecordId,
+        )
         if (keepOngoing) {
-            // 完成态保持 ongoing 以延续 Live Update 促升与状态条状标签，6 秒后自动清除
+            // 使用 applicationContext，避免 stopSelf() 后 Handler 持有 Service 引用泄漏
+            val appCtx = applicationContext
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                runCatching { NotificationManagerCompat.from(this).cancel(NOTIF_ID) }
+                runCatching { NotificationManagerCompat.from(appCtx).cancel(NOTIF_ID) }
             }, 6000L)
         }
     }
@@ -290,9 +316,13 @@ class RecognitionService : Service() {
         editRecordId: String?,
         chip: String?,
         tapDeeplink: String? = null,
+        tapRecordId: String? = null,
     ) {
         runCatching {
-            NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification(title, text, progress, ongoing, editRecordId, chip, tapDeeplink))
+            NotificationManagerCompat.from(this).notify(
+                NOTIF_ID,
+                buildNotification(title, text, progress, ongoing, editRecordId, chip, tapDeeplink, tapRecordId),
+            )
         }
     }
 
@@ -304,6 +334,7 @@ class RecognitionService : Service() {
         editRecordId: String?,
         chip: String?,
         tapDeeplink: String? = null,
+        tapRecordId: String? = null,
     ): Notification {
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
@@ -332,6 +363,9 @@ class RecognitionService : Service() {
                 .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, editRecordId)
             tapDeeplink != null -> Intent(this, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_SEND_DEEPLINK, tapDeeplink)
+                .apply {
+                    tapRecordId?.let { putExtra(MainActivity.EXTRA_SEND_RECORD_ID, it) }
+                }
             else -> null
         }
         tapIntent?.let { intent ->

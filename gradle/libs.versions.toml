@@ -10,7 +10,7 @@ okhttp = "5.5.1"
 coroutines = "1.11.0"
 serializationJson = "1.13.0"
 coil = "3.7.0"
-miuix = "0.9.5-rc06"
+miuix = "0.9.5-rc07"
 junit = "4.13.2"
 
 [libraries]
@@ -33,6 +33,7 @@ miuix-ui = { group = "top.yukonga.miuix.kmp", name = "miuix-ui-android", version
 miuix-preference = { group = "top.yukonga.miuix.kmp", name = "miuix-preference-android", version.ref = "miuix" }
 miuix-icons-symbol = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-symbol-android", version.ref = "miuix" }
 miuix-glass = { group = "top.yukonga.miuix.kmp", name = "miuix-glass-android", version.ref = "miuix" }
+miuix-nav = { group = "top.yukonga.miuix.kmp", name = "miuix-nav-android", version.ref = "miuix" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

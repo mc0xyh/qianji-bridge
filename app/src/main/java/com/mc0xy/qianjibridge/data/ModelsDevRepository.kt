@@ -112,11 +112,43 @@ object ModelsDevRepository {
         }
     }
 
-    /** 支持图片输入的模型 */
-    fun visionModels(provider: ModelsDevProvider): List<ModelsDevModel> =
-        provider.models.values.filter { m ->
-            m.modalities?.input?.contains("image") == true || m.attachment == true
-        }.sortedBy { it.name ?: it.id }
+    /** 支持图片输入的模型（保留供调用方按需过滤） */
+    fun supportsImage(model: ModelsDevModel): Boolean =
+        model.modalities?.input?.contains("image") == true || model.attachment == true
+
+    /**
+     * 批量判定模型列表的视觉能力（modelId -> true=支持图片 / false=确认不支持 / null=models.dev 未收录）。
+     * 先精确匹配，再尝试去掉网关前缀（'/' 后段）匹配，最后退化为包含匹配。
+     */
+    fun resolveVisionSupport(
+        providers: List<ModelsDevProvider>,
+        modelIds: List<String>,
+    ): Map<String, Boolean?> {
+        if (providers.isEmpty() || modelIds.isEmpty()) return emptyMap()
+        val exactIndex = HashMap<String, Boolean>()
+        val entries = ArrayList<Pair<String, Boolean>>()
+        providers.forEach { p ->
+            p.models.forEach { (key, m) ->
+                val v = supportsImage(m)
+                val lower = key.lowercase()
+                exactIndex[lower] = (exactIndex[lower] == true) || v
+                entries.add(lower to v)
+            }
+        }
+        return modelIds.associateWith { rawId ->
+            val id = rawId.trim().lowercase()
+            if (id.isEmpty()) return@associateWith null
+            exactIndex[id]?.let { return@associateWith it }
+            val afterSlash = id.substringAfterLast('/', "")
+            if (afterSlash.isNotEmpty() && afterSlash != id) {
+                exactIndex[afterSlash]?.let { return@associateWith it }
+            }
+            val fuzzy = entries.filter { (k, _) ->
+                k.contains(id) || (afterSlash.length >= 4 && k.contains(afterSlash))
+            }
+            if (fuzzy.isEmpty()) null else fuzzy.any { it.second }
+        }
+    }
 
     /**
      * 视觉能力预检：在 models.dev 全量数据中查找该模型 ID，
@@ -128,30 +160,40 @@ object ModelsDevRepository {
             val providers = runCatching { snapshot(context).getOrNull() }.getOrNull() ?: return@withContext null
             val id = modelId.trim()
             if (id.isEmpty()) return@withContext null
-            var matches = providers.mapNotNull { it.models[id] }
-            if (matches.isEmpty()) {
-                // 部分网关把模型挂在不同前缀下，退化为包含匹配
-                matches = providers.flatMap { p ->
-                    p.models.entries.filter { it.key.contains(id, ignoreCase = true) }.map { it.value }
-                }
+            val supported = resolveVisionSupport(providers, listOf(id))[id]
+            if (supported == false) {
+                "所选模型「$modelId」不支持图片输入（据 models.dev 数据），请更换视觉模型后再分享识别"
+            } else {
+                null
             }
-            if (matches.isEmpty()) return@withContext null
-            val anyVision = matches.any { m ->
-                m.modalities?.input?.contains("image") == true || m.attachment == true
-            }
-            if (anyVision) null
-            else "所选模型「$modelId」不支持图片输入（据 models.dev 数据），请更换视觉模型后再分享识别"
         }
 
-    /** lobehub 图标地址，models.dev 的 id 与 lobehub 图标 id 不一致时做映射 */
-    fun iconUrl(providerId: String): String = lobeHubIcon(providerId)
+    /** lobehub 图标地址（优先彩色版 -color.svg，未提供彩色版时回退单色 .svg） */
+    fun iconUrl(providerId: String): String = lobeHubColorIcon(providerId)
 
-    /** 模型图标：按模型 ID 关键词匹配 lobehub 图标，未命中回退到服务商图标 */
+    /** 单色版回退地址 */
+    fun iconFallbackUrl(providerId: String): String = lobeHubIcon(providerId)
+
+    /** 模型图标：按模型 ID 关键词匹配 lobehub 彩色图标，未命中回退到服务商图标 */
     fun modelIconUrl(modelId: String, providerId: String): String {
+        val id = resolveModelIconId(modelId, providerId)
+        return lobeHubColorIcon(id)
+    }
+
+    /** 模型图标单色版回退地址 */
+    fun modelIconFallbackUrl(modelId: String, providerId: String): String {
+        val id = resolveModelIconId(modelId, providerId)
+        return lobeHubIcon(id)
+    }
+
+    private fun resolveModelIconId(modelId: String, providerId: String): String {
         val lower = modelId.lowercase()
         val keywordHit = MODEL_ICON_KEYWORDS.firstOrNull { lower.contains(it.first) }?.second
-        return lobeHubIcon(keywordHit ?: LOBEHUB_ID_MAP[providerId] ?: providerId)
+        return keywordHit ?: LOBEHUB_ID_MAP[providerId] ?: providerId
     }
+
+    private fun lobeHubColorIcon(lobehubId: String): String =
+        "https://unpkg.com/@lobehub/icons-static-svg@latest/icons/$lobehubId-color.svg"
 
     private fun lobeHubIcon(lobehubId: String): String =
         "https://unpkg.com/@lobehub/icons-static-svg@latest/icons/$lobehubId.svg"

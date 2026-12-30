@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -51,7 +51,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.layout.DialogMotion
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.glass.glassDialogSurface
@@ -61,11 +61,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 区块标题：对齐 Card 行文字的起始位置（页面 gutter 12dp + 行内边距 16dp） */
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    topPadding: Dp = 12.dp,
+    bottomPadding: Dp = 4.dp,
+) {
     SmallTitle(
         text = text,
         modifier = modifier,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        insideMargin = PaddingValues(start = 16.dp, top = topPadding, end = 16.dp, bottom = bottomPadding),
     )
 }
 
@@ -88,15 +93,16 @@ fun BasicInputField(
     )
 }
 
-/** 服务商图标：加载 lobehub SVG，失败时回退为首字母圆形头像 */
+/** 服务商图标：优先加载 lobehub 彩色 SVG，失败回退单色 SVG，再失败回退首字母圆角头像 */
 @Composable
 fun ProviderIcon(providerId: String, name: String, modifier: Modifier = Modifier, size: Dp = 24.dp) {
-    var failed by remember(providerId) { mutableStateOf(false) }
-    if (failed) {
+    // 0=彩色 -color.svg, 1=单色 .svg, 2=首字母占位
+    var stage by remember(providerId) { mutableStateOf(0) }
+    if (stage >= 2) {
         Box(
             modifier = modifier
                 .size(size)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(6.dp))
                 .background(MiuixTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
@@ -108,10 +114,14 @@ fun ProviderIcon(providerId: String, name: String, modifier: Modifier = Modifier
         }
     } else {
         AsyncImage(
-            model = ModelsDevRepository.iconUrl(providerId),
+            model = if (stage == 0) {
+                ModelsDevRepository.iconUrl(providerId)
+            } else {
+                ModelsDevRepository.iconFallbackUrl(providerId)
+            },
             contentDescription = name,
             modifier = modifier.size(size),
-            onError = { failed = true },
+            onError = { stage = if (stage == 0) 1 else 2 },
         )
     }
 }
@@ -180,27 +190,29 @@ fun DebouncedTextField(
     return state
 }
 
-/** 返回按钮：GlassIconButton（在 Glass 顶栏内自动继承玻璃材质） */
+/** 返回按钮：GlassIconButton + 官方 ChevronBackward（与 GlassTopAppBarDemo 一致） */
 @Composable
 fun BackButton(onBack: () -> Unit) {
     GlassIconButton(onClick = onBack) {
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
             contentDescription = "返回",
+            tint = MiuixTheme.colorScheme.onSurface,
             modifier = Modifier.size(28.dp),
         )
     }
 }
 
-/** 模型图标：按模型 ID 关键词映射 lobehub 图标，回退服务商图标，再回退字母头像 */
+/** 模型图标：优先加载 lobehub 彩色 SVG，失败回退单色 SVG，再失败回退首字母圆角头像 */
 @Composable
 fun ModelIcon(modelId: String, providerId: String, modifier: Modifier = Modifier, size: Dp = 24.dp) {
-    var failed by remember(modelId) { mutableStateOf(false) }
-    if (failed) {
+    // 0=彩色 -color.svg, 1=单色 .svg, 2=首字母占位
+    var stage by remember(modelId, providerId) { mutableStateOf(0) }
+    if (stage >= 2) {
         Box(
             modifier = modifier
                 .size(size)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(6.dp))
                 .background(MiuixTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
@@ -212,10 +224,14 @@ fun ModelIcon(modelId: String, providerId: String, modifier: Modifier = Modifier
         }
     } else {
         AsyncImage(
-            model = ModelsDevRepository.modelIconUrl(modelId, providerId),
+            model = if (stage == 0) {
+                ModelsDevRepository.modelIconUrl(modelId, providerId)
+            } else {
+                ModelsDevRepository.modelIconFallbackUrl(modelId, providerId)
+            },
             contentDescription = modelId,
             modifier = modifier.size(size),
-            onError = { failed = true },
+            onError = { stage = if (stage == 0) 1 else 2 },
         )
     }
 }
@@ -253,7 +269,7 @@ fun SettingsEditDialog(
                     .focusRequester(focusRequester),
             )
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 TextButton(
                     text = "确定",
@@ -273,7 +289,7 @@ fun SettingsEditDialog(
     }
 }
 
-/** 批量导入对话框：多行/逗号分隔文本 → 名称清单（去重、保序），实时预览解析结果 */
+/** 批量导入对话框：多行/逗号分隔文本 → 名称清单（去重、保序），实时预览新增与跳过数量 */
 @Composable
 fun BulkImportDialog(
     title: String,
@@ -282,19 +298,26 @@ fun BulkImportDialog(
     backdrop: Backdrop?,
     onDismiss: () -> Unit,
     onConfirm: (List<String>) -> Unit,
+    existingItems: List<String> = emptyList(),
+    normalize: (String) -> String = { it },
 ) {
     val draft = remember(show) { TextFieldState() }
 
-    // 实时解析预览：与「导入」按钮同一套分割规则
-    val parsed by remember(show) {
+    // 实时解析预览：与「导入」按钮同一套分割与归一化规则
+    val preview by remember(show, existingItems) {
         derivedStateOf {
-            draft.text.toString()
+            val all = draft.text.toString()
                 .split('\n', ',', '，', ';', '；', '、')
-                .map { it.trim() }
+                .map { normalize(it.trim()) }
                 .filter { it.isNotEmpty() }
                 .distinct()
+            val existingSet = existingItems.toSet()
+            val added = all.filter { it !in existingSet }
+            val skipped = all.size - added.size
+            added to skipped
         }
     }
+    val (added, skipped) = preview
 
     OverlayDialog(
         title = title,
@@ -317,24 +340,35 @@ fun BulkImportDialog(
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
             )
-            if (parsed.isNotEmpty()) {
+            if (added.isNotEmpty() || skipped > 0) {
+                val msg = buildString {
+                    if (added.isNotEmpty()) {
+                        append("将新增 ${added.size} 项")
+                        if (skipped > 0) append("（跳过 $skipped 项重复）")
+                        append("：")
+                        append(added.take(6).joinToString("、") { it.replace("/::/", " · ") })
+                        if (added.size > 6) append(" 等")
+                    } else {
+                        append("输入的 $skipped 项均已存在")
+                    }
+                }
                 Text(
-                    text = "将导入 ${parsed.size} 个名称：" + parsed.take(6).joinToString("、") +
-                        if (parsed.size > 6) " 等" else "",
+                    text = msg,
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
+                    color = if (added.isNotEmpty()) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 TextButton(
                     text = "导入",
                     onClick = {
-                        if (parsed.isNotEmpty()) onConfirm(parsed)
+                        if (added.isNotEmpty()) onConfirm(added)
                         onDismiss()
                     },
+                    enabled = added.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
@@ -387,7 +421,7 @@ fun TwoFieldEditDialog(
                     .padding(vertical = 6.dp),
             )
             Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 TextButton(
                     text = "确定",

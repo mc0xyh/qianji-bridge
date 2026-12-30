@@ -64,34 +64,45 @@ object QianjiDeeplink {
     /** 构建完整的钱迹 deeplink（调用前先用 [validate] 校验） */
     fun build(bill: Bill, showResult: Boolean = true): String {
         val sb = StringBuilder(PREFIX)
-        fun append(key: String, value: String?) {
+        fun append(key: String, value: String?, keepPathAndColon: Boolean = false) {
             val v = value?.trim().orEmpty()
             if (v.isEmpty()) return
             if (sb.length > PREFIX.length) sb.append('&')
-            sb.append(key).append('=').append(encode(v))
+            sb.append(key).append('=').append(if (keepPathAndColon) encodeKeepPathAndColon(v) else encode(v))
         }
+        val isTransferOrRepay = Bill.needsSecondAccount(bill.type)
+        val hasFee = !bill.fee.isNullOrBlank()
         append("type", bill.type.toString())
         append("money", bill.money)
-        append("time", bill.time)
+        append("time", bill.time, keepPathAndColon = true)
         append("remark", bill.remark)
-        append("catename", bill.catename)
+        // 官方文档：转账或还款不需要 catename
+        if (!isTransferOrRepay) {
+            append("catename", bill.catename, keepPathAndColon = true)
+        }
         append("bookname", bill.bookname)
         append("accountname", bill.accountname)
-        append("accountname2", bill.accountname2)
-        append("fee", bill.fee)
-        append("coupon", bill.coupon)
+        if (isTransferOrRepay) {
+            append("accountname2", bill.accountname2)
+            append("fee", bill.fee)
+        }
+        // 官方文档：已有 fee 时 coupon 会被忽略
+        if (!hasFee) {
+            append("coupon", bill.coupon)
+        }
         append("showresult", if (showResult) "1" else "0")
         append("tags", bill.tags.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(","))
         return sb.toString()
     }
 
-    /**
-     * URL 编码。保持 / 和 : 原样（catename 的一二级分隔符 /::/ 文档示例未编码），
-     * 空格编码为 %20。
-     */
+    /** 标准 URL 编码，空格编码为 %20 */
     internal fun encode(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name())
             .replace("+", "%20")
+
+    /** 仅用于 catename（/::/ 分隔符）与 time（:），保留 / 和 : 原样 */
+    private fun encodeKeepPathAndColon(value: String): String =
+        encode(value)
             .replace("%2F", "/")
             .replace("%3A", ":")
 

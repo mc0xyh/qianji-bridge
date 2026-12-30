@@ -158,4 +158,23 @@ class DeeplinkBuilderTest {
         val params = parseParams(QianjiDeeplink.build(restored))
         assertEquals("三餐/::/午餐", params["catename"])
     }
+
+    @Test
+    fun `transfer omits catename and fee omits coupon`() {
+        val deeplink = QianjiDeeplink.build(
+            Bill(
+                type = Bill.TYPE_TRANSFER,
+                money = "100",
+                catename = "转账",
+                accountname = "微信",
+                accountname2 = "招行",
+                fee = "1",
+                coupon = "5",
+            ),
+        )
+        val params = parseParams(deeplink)
+        assertFalse("转账不应携带 catename", params.containsKey("catename"))
+        assertEquals("1", params["fee"])
+        assertFalse("存在 fee 时不应携带 coupon", params.containsKey("coupon"))
+    }
 }
