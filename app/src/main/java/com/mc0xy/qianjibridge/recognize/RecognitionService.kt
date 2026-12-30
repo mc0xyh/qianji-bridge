@@ -21,6 +21,7 @@ import com.mc0xy.qianjibridge.data.ModelsDevRepository
 import com.mc0xy.qianjibridge.data.RecordStatus
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.qianji.Bill
+import com.mc0xy.qianjibridge.qianji.displayCatename
 import com.mc0xy.qianjibridge.qianji.QianjiDeeplink
 import com.mc0xy.qianjibridge.util.ImageUtils
 import kotlinx.coroutines.CancellationException
@@ -49,6 +50,8 @@ class RecognitionService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // 分享 Activity 已预写入「识别中」历史卡，沿用同一 ID 以便全程更新同一张卡片
+        val recordId = intent?.getStringExtra(EXTRA_RECORD_ID) ?: UUID.randomUUID().toString()
         createChannel(this)
         ImageUtils.cleanStaleCache(this)
         // 立即进入前台（shortService 要求尽快 startForeground）
@@ -67,11 +70,10 @@ class RecognitionService : Service() {
         }
 
         val file = File(filePath)
-        val recordId = UUID.randomUUID().toString()
         scope.launch {
             try {
-                // 清理上次识别被杀留下的孤儿「识别中」记录
-                HistoryStore.failAllProcessing(this@RecognitionService, "识别中断（应用被结束）")
+                // 清理上次识别被杀留下的孤儿「识别中」记录（豁免本次刚预写入的卡片）
+                HistoryStore.failAllProcessing(this@RecognitionService, "识别中断（应用被结束）", exceptId = recordId)
                 update("正在读取图片…", 5, ongoing = true, chip = "读取中")
                 if (!file.exists() || file.length() <= 0L) {
                     throw IllegalStateException("分享的图片缓存不存在，请重试分享")
@@ -159,7 +161,7 @@ class RecognitionService : Service() {
                     if (sent) {
                         finishNotification(
                             title = "已发送到钱迹",
-                            text = "¥${bill.money}　${bill.catename.orEmpty()}",
+                            text = "¥${bill.money}　${bill.displayCatename}",
                             chip = "已完成",
                             editRecordId = null,
                             keepOngoing = true,
@@ -170,7 +172,7 @@ class RecognitionService : Service() {
                 } else {
                     finishNotification(
                         title = "识别完成，待确认",
-                        text = "¥${bill.money}　${bill.catename.orEmpty()} · 点击手动编辑",
+                        text = "¥${bill.money}　${bill.displayCatename} · 点击手动编辑",
                         chip = "待确认",
                         editRecordId = recordId,
                         keepOngoing = false,
@@ -184,15 +186,12 @@ class RecognitionService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // 失败时保留已有字段（缩略图/传输证据），编辑页仍可展示截图供手动补录
+                val prev = HistoryStore.get(this@RecognitionService, recordId)
                 HistoryStore.update(
                     this@RecognitionService,
-                    HistoryRecord(
-                        id = recordId,
-                        createdAt = System.currentTimeMillis(),
-                        bill = Bill(),
-                        status = RecordStatus.FAILED,
-                        detail = e.message ?: "未知错误",
-                    ),
+                    (prev ?: HistoryRecord(id = recordId, createdAt = System.currentTimeMillis(), bill = Bill()))
+                        .copy(status = RecordStatus.FAILED, detail = e.message ?: "未知错误"),
                 )
                 finishNotification(
                     title = "识别失败",
@@ -329,6 +328,7 @@ class RecognitionService : Service() {
 
     companion object {
         const val EXTRA_FILE = "extra_file"
+        const val EXTRA_RECORD_ID = "extra_record_id"
         private const val CHANNEL_ID = "recognition"
         private const val NOTIF_ID = 1001
 

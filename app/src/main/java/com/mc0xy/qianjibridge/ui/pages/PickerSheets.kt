@@ -41,6 +41,11 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class ModelRow(val id: String, val name: String)
@@ -88,6 +93,15 @@ fun ProviderSheet(
         backdrop = backdrop,
         title = "选择服务商",
         onDismissRequest = onDismiss,
+        endAction = {
+            GlassIconButton(onClick = onDismiss) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    contentDescription = "关闭",
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -222,6 +236,15 @@ fun ModelSheet(
         backdrop = backdrop,
         title = "选择模型",
         onDismissRequest = onDismiss,
+        endAction = {
+            GlassIconButton(onClick = onDismiss) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    contentDescription = "关闭",
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier

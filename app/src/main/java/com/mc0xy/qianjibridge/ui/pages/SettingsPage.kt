@@ -1,12 +1,20 @@
 package com.mc0xy.qianjibridge.ui.pages
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +44,12 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.glass.glassDialogSurface
+import top.yukonga.miuix.kmp.layout.DialogMotion
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
@@ -278,8 +292,12 @@ fun SettingsPage(
                     onClick = { onNavigate(Screen.Accounts) },
                 )
                 ArrowPreference(
-                    title = "自定义 System Prompt",
-                    summary = s.customPrompt.ifBlank { "未设置（使用内置提示词）" },
+                    title = "System Prompt",
+                    summary = if (s.customPrompt.isBlank()) {
+                        "默认（自动注入分类/账户清单与优惠券规则）· 点击编辑完整提示词"
+                    } else {
+                        "已自定义（完整替代内置）· 点击查看/编辑"
+                    },
                     onClick = { editingField = "prompt" },
                 )
                 SwitchPreference(
@@ -396,14 +414,16 @@ fun SettingsPage(
         onDismiss = { editingField = null },
         onConfirm = { commit("account", it) },
     )
-    SettingsEditDialog(
-        title = "自定义 System Prompt",
-        backdrop = backdrop,
-        initial = s.customPrompt,
+    // 完整提示词编辑器：预填当前完整生效文本（默认 = 内置 + 清单注入），保存后整体生效
+    PromptEditorDialog(
+        initial = s.customPrompt.ifBlank { AiClient.defaultFullSystemPrompt(s) },
         show = editingField == "prompt",
+        backdrop = backdrop,
         onDismiss = { editingField = null },
-        onConfirm = { commit("prompt", it) },
-        singleLine = false,
+        onSave = {
+            commit("prompt", it)
+            editingField = null
+        },
     )
     TwoFieldEditDialog(
         title = "自定义服务商",
@@ -424,4 +444,60 @@ fun SettingsPage(
             }
         },
     )
+}
+
+/**
+ * 完整 System Prompt 编辑器（玻璃对话框）。
+ * 预填当前完整生效文本；「保存」后整体替代内置提示词（清单注入不再自动追加）；
+ * 「恢复默认」清空自定义，回到内置提示词 + 自动注入。
+ */
+@Composable
+private fun PromptEditorDialog(
+    initial: String,
+    show: Boolean,
+    backdrop: Backdrop?,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    val draft = remember(show) { TextFieldState(initial) }
+
+    OverlayDialog(
+        title = "编辑 System Prompt（完整）",
+        show = show,
+        motion = DialogMotion.Glass,
+        surface = glassDialogSurface(backdrop),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(modifier = Modifier.heightIn(max = 560.dp)) {
+            Text(
+                text = "保存后此内容将整体替代内置提示词并作为 system 消息完整发送；" +
+                    "分类/账户清单注入不再自动追加，请自行保留清单约束文本。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            GlassTextField(
+                state = draft,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 8, maxHeightInLines = 16),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = "恢复默认",
+                    onClick = { onSave("") },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "保存",
+                    onClick = { onSave(draft.text.toString().trim()) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
 }

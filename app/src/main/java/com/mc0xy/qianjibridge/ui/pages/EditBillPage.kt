@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -25,13 +29,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.mc0xy.qianjibridge.data.HistoryRecord
 import com.mc0xy.qianjibridge.data.HistoryStore
 import com.mc0xy.qianjibridge.data.RecordStatus
@@ -56,6 +63,7 @@ import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
+import coil3.compose.AsyncImage
 import top.yukonga.miuix.kmp.layout.DialogMotion
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -94,6 +102,7 @@ fun EditBillPage(
     var recognizeCoupon by remember { mutableStateOf(true) }
     var showRaw by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showImagePreview by remember { mutableStateOf(false) }
 
     val moneyState = rememberTextFieldState()
     val timeState = rememberTextFieldState()
@@ -171,6 +180,12 @@ fun EditBillPage(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 账单截图（识别类记录），点击放大查看
+            existingRecord?.thumbPath?.takeIf { it.isNotBlank() }?.let { path ->
+                item(key = "screenshot") {
+                    ScreenshotCard(path = path, onPreview = { showImagePreview = true })
+                }
+            }
             // 金额 + 类型（官方 GlassTextField 形态：玻璃输入框 + 玻璃分段选择）
             item(key = "money") {
                 GlassTextField(
@@ -360,6 +375,38 @@ fun EditBillPage(
             // 删除按钮已移至顶栏右侧（GlassIconButton）
         }
 
+    // 截图放大预览（玻璃对话框，位于 Scaffold 内容树内才能挂载）
+    if (existingRecord?.thumbPath?.isNotBlank() == true) {
+        OverlayDialog(
+            title = "账单截图",
+            show = showImagePreview,
+            motion = DialogMotion.Glass,
+            surface = top.yukonga.miuix.kmp.glass.glassDialogSurface(backdrop),
+            onDismissRequest = { showImagePreview = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                AsyncImage(
+                    model = java.io.File(existingRecord!!.thumbPath!!),
+                    contentDescription = "账单截图",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp)),
+                    contentScale = ContentScale.FillWidth,
+                )
+                Spacer(Modifier.height(12.dp))
+                TextButton(
+                    text = "关闭",
+                    onClick = { showImagePreview = false },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
     // 删除确认（玻璃对话框）
     OverlayDialog(
         title = "删除记录",
@@ -439,5 +486,22 @@ private fun Field(
                 modifier = Modifier.padding(horizontal = HintHorizontal),
             )
         }
+    }
+}
+
+/** 账单截图卡片：完整展示缩略图（Fit 不裁切），点击放大预览 */
+@Composable
+private fun ScreenshotCard(path: String, onPreview: () -> Unit) {
+    GlassCard(insideMargin = PaddingValues(8.dp), modifier = Modifier.fillMaxWidth()) {
+        AsyncImage(
+            model = java.io.File(path),
+            contentDescription = "账单截图，点击放大",
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 260.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onPreview),
+            contentScale = ContentScale.Fit,
+        )
     }
 }

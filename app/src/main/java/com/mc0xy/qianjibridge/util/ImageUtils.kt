@@ -76,12 +76,13 @@ object ImageUtils {
     }
 
     /** 保存小尺寸缩略图到目标目录，返回文件路径；用于历史记录展示（可选步骤，失败返回 null） */
-    fun saveThumbnail(source: File, targetDir: File, id: String, size: Int = 128): String? {
+    /** 保存缩略图到目标目录（512px，编辑页可直接展示），返回文件路径；失败返回 null */
+    fun saveThumbnail(source: File, targetDir: File, id: String, size: Int = 512): String? {
         val bitmap = decodeScaled(source, size) ?: return null
         return runCatching {
             targetDir.mkdirs()
             val f = File(targetDir, "$id.jpg")
-            f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 70, it) }
+            f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
             bitmap.recycle()
             f.absolutePath
         }.getOrNull()

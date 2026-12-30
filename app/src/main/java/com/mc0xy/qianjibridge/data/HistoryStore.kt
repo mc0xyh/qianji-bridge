@@ -99,13 +99,14 @@ object HistoryStore {
 
     /**
      * 把所有 PROCESSING 记录标记为失败（识别中断）。
-     * 同一时刻只应有一个识别任务，服务启动时调用可清理上次被杀留下的孤儿记录。
+     * 同一时刻只应有一个识别任务，服务启动时调用可清理上次被杀留下的孤儿记录；
+     * exceptId 用于豁免本次识别刚写入的记录（分享 Activity 先建卡、后启服务）。
      */
-    suspend fun failAllProcessing(context: Context, reason: String = "识别中断") = mutex.withLock {
+    suspend fun failAllProcessing(context: Context, reason: String = "识别中断", exceptId: String? = null) = mutex.withLock {
         val list = read(context).toMutableList()
         var changed = false
         for (i in list.indices) {
-            if (list[i].status == RecordStatus.PROCESSING) {
+            if (list[i].status == RecordStatus.PROCESSING && list[i].id != exceptId) {
                 list[i] = list[i].copy(status = RecordStatus.FAILED, detail = reason)
                 changed = true
             }

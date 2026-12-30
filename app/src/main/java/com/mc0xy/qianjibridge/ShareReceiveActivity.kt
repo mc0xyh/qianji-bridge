@@ -48,7 +48,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
@@ -102,9 +106,22 @@ class ShareReceiveActivity : ComponentActivity() {
                 startForegroundRecognition(uri, presetError = e.message)
                 return@launch
             }
+            // 分享瞬间立即写入「识别中」历史卡：用户马上打开 App 也能在历史页看到
+            val recordId = UUID.randomUUID().toString()
+            HistoryStore.add(
+                this@ShareReceiveActivity,
+                HistoryRecord(
+                    id = recordId,
+                    createdAt = System.currentTimeMillis(),
+                    bill = Bill(),
+                    status = RecordStatus.PROCESSING,
+                    detail = "正在识别…",
+                ),
+            )
             RecognitionService.createChannel(this@ShareReceiveActivity)
             val service = Intent(this@ShareReceiveActivity, RecognitionService::class.java)
                 .putExtra(RecognitionService.EXTRA_FILE, local.absolutePath)
+                .putExtra(RecognitionService.EXTRA_RECORD_ID, recordId)
             if (Build.VERSION.SDK_INT >= 26) {
                 startForegroundService(service)
             } else {
@@ -267,15 +284,12 @@ class ShareReceiveActivity : ComponentActivity() {
     private fun failWith(message: String, recordId: String?) {
         if (recordId != null) {
             lifecycleScope.launch {
+                // 失败时保留已有字段（缩略图等），编辑页仍可展示截图供手动补录
+                val prev = HistoryStore.get(this@ShareReceiveActivity, recordId)
                 HistoryStore.update(
                     this@ShareReceiveActivity,
-                    HistoryRecord(
-                        id = recordId,
-                        createdAt = System.currentTimeMillis(),
-                        bill = Bill(),
-                        status = RecordStatus.FAILED,
-                        detail = message,
-                    ),
+                    (prev ?: HistoryRecord(id = recordId, createdAt = System.currentTimeMillis(), bill = Bill()))
+                        .copy(status = RecordStatus.FAILED, detail = message),
                 )
             }
         }
@@ -311,7 +325,12 @@ private fun ShareOverlay(
                         Text(text = state.message, style = MiuixTheme.textStyles.main)
                     }
                     Phase.SUCCESS -> {
-                        Text(text = "✓", style = MiuixTheme.textStyles.title1, color = Color(AppColors.SUCCESS))
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
+                            contentDescription = "成功",
+                            tint = Color(AppColors.SUCCESS),
+                            modifier = Modifier.size(40.dp),
+                        )
                         Spacer(Modifier.height(12.dp))
                         Text(text = state.message, style = MiuixTheme.textStyles.main, textAlign = TextAlign.Center)
                     }

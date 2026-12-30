@@ -34,6 +34,7 @@ import com.mc0xy.qianjibridge.data.HistoryRecord
 import com.mc0xy.qianjibridge.data.HistoryStore
 import com.mc0xy.qianjibridge.data.RecordStatus
 import com.mc0xy.qianjibridge.qianji.Bill
+import com.mc0xy.qianjibridge.qianji.displayCatename
 import com.mc0xy.qianjibridge.ui.theme.AppColors
 import java.io.File
 import java.text.SimpleDateFormat
@@ -54,7 +55,17 @@ fun HistoryPage(
     onEdit: (HistoryRecord) -> Unit,
 ) {
     val context = LocalContext.current
-    val records by produceState(emptyList<HistoryRecord>()) {
+    // 回到前台（ON_RESUME）时强制刷新：分享切后台后马上回 App，识别中卡片立即出现
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val records by produceState(emptyList<HistoryRecord>(), resumeTick) {
         // 存在「识别中」记录时每 2 秒轮询，识别完成后自动停止
         while (true) {
             value = HistoryStore.list(context)
@@ -134,7 +145,11 @@ private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit, modifier: Mo
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (processing) "正在识别这张图片…" else "¥${record.bill.money.ifBlank { "--" }}　${record.bill.catename ?: ""}",
+                    text = if (processing) {
+                        "正在识别这张图片…"
+                    } else {
+                        "¥${record.bill.money.ifBlank { "--" }}　${record.bill.displayCatename}"
+                    },
                     style = MiuixTheme.textStyles.title3,
                 )
                 Spacer(Modifier.height(2.dp))

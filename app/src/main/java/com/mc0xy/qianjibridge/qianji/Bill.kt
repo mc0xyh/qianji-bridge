@@ -45,3 +45,7 @@ data class Bill(
         fun needsSecondAccount(type: Int): Boolean = type == TYPE_TRANSFER || type == TYPE_REPAYMENT
     }
 }
+
+/** 展示用分类文本：一二级分隔符 /::/ 转为「 · 」（用于历史卡片、通知等只读展示场景） */
+val Bill.displayCatename: String
+    get() = catename?.trim()?.takeIf { it.isNotEmpty() }?.replace("/::/", " · ").orEmpty()

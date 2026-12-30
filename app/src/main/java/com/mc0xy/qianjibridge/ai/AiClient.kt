@@ -59,7 +59,8 @@ object AiClient {
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
-    private val PROMPT = """
+    /** 内置基础提示词（不含清单注入），「编辑完整提示词」恢复默认时使用 */
+    internal val PROMPT = """
         你是记账信息提取助手。请仔细查看这张图片（可能是支付/收款截图、账单明细、购物小票或转账记录），提取账单信息。
         只输出一个 JSON 对象，不要输出任何其他文字、解释或 markdown 代码块标记。格式：
         {"type":"expense|income|transfer|repayment|reimburse","money":金额数字,"time":"yyyy-MM-dd HH:mm:ss 或 null","remark":"简短备注","catename":"分类","accountname":"支付账户","accountname2":"转入账户（仅转账）","coupon":优惠抵扣金额或 null,"tags":["标签"]}
@@ -75,23 +76,33 @@ object AiClient {
         7. tags 恒为空数组。
     """.trimIndent()
 
-    /** 组装 system prompt：用户自定义优先，否则内置默认；并注入可选分类/账户清单约束 */
+    /**
+     * 组装 system prompt。
+     * 用户自定义的完整提示词（customPrompt 非空）整体生效、不再追加注入——
+     * 编辑器预填的是当前完整生效文本，用户保存什么就发什么；
+     * 留空则使用内置默认 + 分类/账户清单/优惠券规则自动注入。
+     */
     fun buildSystemPrompt(settings: com.mc0xy.qianjibridge.data.AppSettings): String {
-        val base = settings.customPrompt.trim().ifEmpty { PROMPT }
-        val extra = buildString {
-            if (settings.customCategories.isNotEmpty()) {
-                append("\n6. catename 必须从以下钱迹分类中选择（原样输出其中一个）：")
-                append(settings.customCategories.joinToString("、"))
-            }
-            if (settings.customAccounts.isNotEmpty()) {
-                append("\n7. accountname 必须从以下钱迹资产中选择（原样输出其中一个）：")
-                append(settings.customAccounts.joinToString("、"))
-            }
-            if (!settings.recognizeCoupon) {
-                append("\n8. 不要提取优惠券/满减信息：coupon 恒为 null，金额直接取实付价。")
-            }
+        settings.customPrompt.trim().takeIf { it.isNotEmpty() }?.let { return it }
+        return defaultFullSystemPrompt(settings)
+    }
+
+    /** 默认完整提示词 = 内置基础提示词 + 清单注入（编辑器预填与「恢复默认」的基准） */
+    fun defaultFullSystemPrompt(settings: com.mc0xy.qianjibridge.data.AppSettings): String =
+        PROMPT + buildExtras(settings)
+
+    private fun buildExtras(settings: com.mc0xy.qianjibridge.data.AppSettings): String = buildString {
+        if (settings.customCategories.isNotEmpty()) {
+            append("\n6. catename 必须从以下钱迹分类中选择（原样输出其中一个）：")
+            append(settings.customCategories.joinToString("、"))
         }
-        return base + extra
+        if (settings.customAccounts.isNotEmpty()) {
+            append("\n7. accountname 必须从以下钱迹资产中选择（原样输出其中一个）：")
+            append(settings.customAccounts.joinToString("、"))
+        }
+        if (!settings.recognizeCoupon) {
+            append("\n8. 不要提取优惠券/满减信息：coupon 恒为 null，金额直接取实付价。")
+        }
     }
 
     /**
@@ -247,7 +258,8 @@ object AiClient {
             }
         }
 
-    /** 测试连通性：GET {baseUrl}/models，区分成功/认证失败/地址可达 */    suspend fun testConnection(baseUrl: String, apiKey: String): Result<String> =
+    /** 测试连通性：GET {baseUrl}/models，区分成功/认证失败/地址可达 */
+    suspend fun testConnection(baseUrl: String, apiKey: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val request = Request.Builder()
