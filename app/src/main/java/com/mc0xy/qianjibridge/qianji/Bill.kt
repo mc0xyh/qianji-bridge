@@ -49,3 +49,11 @@ data class Bill(
 /** 展示用分类文本：一二级分隔符 /::/ 转为「 · 」（用于历史卡片、通知等只读展示场景） */
 val Bill.displayCatename: String
     get() = catename?.trim()?.takeIf { it.isNotEmpty() }?.replace("/::/", " · ").orEmpty()
+
+/**
+ * 编辑提交还原：把展示分隔符「·」（允许两侧有或没有空格）还原为钱迹文档要求的 /::/
+ * （https://docs.qianjiapp.com/plugin/auto_tasker.html：catename 一二级用 /::/ 分隔）。
+ * 已是 /::/ 的输入不受影响。
+ */
+fun String.toQianjiCatename(): String =
+    replace(Regex("""\s*·\s*"""), "/::/").trim()

@@ -46,6 +46,7 @@ import com.mc0xy.qianjibridge.data.RecordStatus
 import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.qianji.Bill
 import com.mc0xy.qianjibridge.qianji.QianjiDeeplink
+import com.mc0xy.qianjibridge.qianji.toQianjiCatename
 import com.mc0xy.qianjibridge.ui.components.BackButton
 import com.mc0xy.qianjibridge.ui.sharedThumb
 import kotlinx.coroutines.launch
@@ -339,7 +340,7 @@ fun EditBillPage(
                             money = moneyState.text.toString().trim(),
                             time = timeState.text.toString().trim().takeIf { it.isNotEmpty() },
                             remark = remarkState.text.toString().trim().takeIf { it.isNotEmpty() },
-                            catename = cateState.text.toString().trim().takeIf { it.isNotEmpty() },
+                            catename = cateState.text.toString().trim().takeIf { it.isNotEmpty() }?.toQianjiCatename(),
                             bookname = bookState.text.toString().trim().takeIf { it.isNotEmpty() },
                             accountname = accountState.text.toString().trim().takeIf { it.isNotEmpty() },
                             accountname2 = account2State.text.toString().trim().takeIf { it.isNotEmpty() },

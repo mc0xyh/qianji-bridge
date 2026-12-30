@@ -2,6 +2,8 @@ package com.mc0xy.qianjibridge
 
 import com.mc0xy.qianjibridge.qianji.Bill
 import com.mc0xy.qianjibridge.qianji.QianjiDeeplink
+import com.mc0xy.qianjibridge.qianji.displayCatename
+import com.mc0xy.qianjibridge.qianji.toQianjiCatename
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -129,5 +131,31 @@ class DeeplinkBuilderTest {
         assertEquals("2", params["type"])
         assertEquals("招行信用卡", params["accountname2"])
         assertEquals("0.5", params["fee"])
+    }
+
+    @Test
+    fun `toQianjiCatename restores display separator`() {
+        // 展示形态（加载时 /::/ 转出的「 · 」）还原为文档要求的 /::/
+        assertEquals("三餐/::/午餐", "三餐 · 午餐".toQianjiCatename())
+        // 用户手输的无空格、单侧空格写法
+        assertEquals("三餐/::/午餐", "三餐·午餐".toQianjiCatename())
+        assertEquals("三餐/::/午餐", "三餐 ·午餐".toQianjiCatename())
+        // 已是 /::/ 不受影响，一级分类不变
+        assertEquals("三餐/::/午餐", "三餐/::/午餐".toQianjiCatename())
+        assertEquals("咖啡", "咖啡".toQianjiCatename())
+        // 首尾空格去除
+        assertEquals("咖啡", " 咖啡 ".toQianjiCatename())
+    }
+
+    @Test
+    fun `displayCatename roundtrip keeps qianji format in deeplink`() {
+        val bill = Bill(money = "20", catename = "三餐/::/午餐")
+        // 展示 → 还原 得到原文
+        assertEquals("三餐 · 午餐", bill.displayCatename)
+        assertEquals("三餐/::/午餐", bill.displayCatename.toQianjiCatename())
+        // 还原后构建的 deeplink 仍携带 /::/（符合钱迹文档）
+        val restored = bill.copy(catename = bill.displayCatename.toQianjiCatename())
+        val params = parseParams(QianjiDeeplink.build(restored))
+        assertEquals("三餐/::/午餐", params["catename"])
     }
 }
