@@ -92,7 +92,7 @@ class RecognitionService : Service() {
                 val thumbPath = withContext(Dispatchers.IO) {
                     ImageUtils.saveThumbnail(file, File(filesDir, "thumbs"), recordId)
                 }
-                val image = withContext(Dispatchers.IO) { ImageUtils.loadBase64Jpeg(file) }
+                val image = withContext(Dispatchers.IO) { ImageUtils.loadBase64Raw(file) }
                 HistoryStore.add(
                     this@RecognitionService,
                     HistoryRecord(
@@ -101,7 +101,7 @@ class RecognitionService : Service() {
                         thumbPath = thumbPath,
                         bill = Bill(),
                         status = RecordStatus.PROCESSING,
-                        detail = "AI 分析中 · 图片 ${image.kb}KB ${image.width}×${image.height} 已发送",
+                        detail = "AI 分析中 · 原图 ${image.kb}KB ${image.width}×${image.height} 直传（未压缩）",
                     ),
                 )
 
@@ -123,6 +123,7 @@ class RecognitionService : Service() {
                     systemPrompt = AiClient.buildSystemPrompt(settings),
                     reasoningEffort = settings.reasoningEffort.ifBlank { null },
                     imageKb = image.kb,
+                    imageMime = image.mime,
                 ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
                 val raw = analysis.bill
                 // 图片疑似未被接收（用量异常偏低）时，识别结果不可信
@@ -154,21 +155,30 @@ class RecognitionService : Service() {
 
                 update("正在发送到钱迹…", 85, ongoing = true, chip = "发送中")
                 if (settings.autoSend) {
-                    val sent = QianjiDeeplink.send(this@RecognitionService, deeplink)
-                    updateRecord(recordId, bill, deeplink, thumbPath, if (sent) RecordStatus.SENT else RecordStatus.FAILED,
-                        if (sent) suspectWarning else "唤起钱迹失败，请确认已安装并登录钱迹",
-                        analysis.rawContent, analysis.usage, analysis.imageSuspect, image.kb)
-                    if (sent) {
-                        finishNotification(
-                            title = "已发送到钱迹",
-                            text = "¥${bill.money}　${bill.displayCatename}",
-                            chip = "已完成",
-                            editRecordId = null,
-                            keepOngoing = true,
+                    // Android 10+ 限制后台直接唤起其他应用（拦截无异常、静默失败）：
+                    // 先调起钱迹桥主界面（singleTask 复用已有实例），主界面回到前台后在
+                    // onResume 中转发 deeplink 给钱迹；若系统拦截了这次后台调起，
+                    // 点按下方通知同样会打开主界面并发送
+                    val routed = runCatching {
+                        startActivity(
+                            Intent(this@RecognitionService, MainActivity::class.java)
+                                .putExtra(MainActivity.EXTRA_SEND_DEEPLINK, deeplink)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
-                    } else {
-                        throw IllegalStateException("唤起钱迹失败，请确认已安装并登录钱迹")
-                    }
+                    }.isSuccess
+                    updateRecord(
+                        recordId, bill, deeplink, thumbPath, RecordStatus.SENT,
+                        if (routed) "识别完成 · 打开钱迹桥后自动跳转钱迹" else "识别完成 · 请点按通知发送到钱迹",
+                        analysis.rawContent, analysis.usage, analysis.imageSuspect, image.kb,
+                    )
+                    finishNotification(
+                        title = "识别完成",
+                        text = "¥${bill.money}　${bill.displayCatename} · 点按通知发送到钱迹",
+                        chip = "已完成",
+                        editRecordId = null,
+                        keepOngoing = routed,
+                        tapDeeplink = deeplink,
+                    )
                 } else {
                     finishNotification(
                         title = "识别完成，待确认",
@@ -261,8 +271,9 @@ class RecognitionService : Service() {
         chip: String,
         editRecordId: String?,
         keepOngoing: Boolean,
+        tapDeeplink: String? = null,
     ) {
-        notifyInternal(title = title, text = text, progress = 100, ongoing = keepOngoing, editRecordId = editRecordId, chip = chip)
+        notifyInternal(title = title, text = text, progress = 100, ongoing = keepOngoing, editRecordId = editRecordId, chip = chip, tapDeeplink = tapDeeplink)
         if (keepOngoing) {
             // 完成态保持 ongoing 以延续 Live Update 促升与状态条状标签，6 秒后自动清除
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -278,9 +289,10 @@ class RecognitionService : Service() {
         ongoing: Boolean,
         editRecordId: String?,
         chip: String?,
+        tapDeeplink: String? = null,
     ) {
         runCatching {
-            NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification(title, text, progress, ongoing, editRecordId, chip))
+            NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification(title, text, progress, ongoing, editRecordId, chip, tapDeeplink))
         }
     }
 
@@ -291,6 +303,7 @@ class RecognitionService : Service() {
         ongoing: Boolean,
         editRecordId: String?,
         chip: String?,
+        tapDeeplink: String? = null,
     ): Notification {
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
@@ -313,12 +326,18 @@ class RecognitionService : Service() {
             // 状态条状标签：用阶段短文本承载关键状态（≤7 字符完整显示）
             builder.setShortCriticalText(chip ?: title.take(6))
         }
-        editRecordId?.let { id ->
+        // 点击意图：优先手动编辑；否则支持「点按通知 → 主界面转发 deeplink 给钱迹」兜底
+        val tapIntent = when {
+            editRecordId != null -> Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, editRecordId)
+            tapDeeplink != null -> Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_SEND_DEEPLINK, tapDeeplink)
+            else -> null
+        }
+        tapIntent?.let { intent ->
             val pi = PendingIntent.getActivity(
                 this, 0,
-                Intent(this, MainActivity::class.java)
-                    .putExtra(MainActivity.EXTRA_EDIT_RECORD_ID, id)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             builder.setContentIntent(pi)

@@ -180,7 +180,7 @@ class ShareReceiveActivity : ComponentActivity() {
                 val thumbPath = withContext(Dispatchers.IO) {
                     ImageUtils.saveThumbnail(local, File(filesDir, "thumbs"), recordId)
                 }
-                val image = withContext(Dispatchers.IO) { ImageUtils.loadBase64Jpeg(local) }
+                val image = withContext(Dispatchers.IO) { ImageUtils.loadBase64Raw(local) }
                 HistoryStore.add(
                     this@ShareReceiveActivity,
                     HistoryRecord(
@@ -189,7 +189,7 @@ class ShareReceiveActivity : ComponentActivity() {
                         thumbPath = thumbPath,
                         bill = Bill(),
                         status = RecordStatus.PROCESSING,
-                        detail = "AI 分析中 · 图片 ${image.kb}KB ${image.width}×${image.height} 已发送",
+                        detail = "AI 分析中 · 原图 ${image.kb}KB ${image.width}×${image.height} 直传（未压缩）",
                     ),
                 )
 
@@ -211,6 +211,7 @@ class ShareReceiveActivity : ComponentActivity() {
                     systemPrompt = AiClient.buildSystemPrompt(settings),
                     reasoningEffort = settings.reasoningEffort.ifBlank { null },
                     imageKb = image.kb,
+                    imageMime = image.mime,
                 ).getOrElse { throw IllegalStateException("AI 识别失败：${it.message}") }
                 val raw = analysis.bill
                 val suspectWarning = if (analysis.imageSuspect) {

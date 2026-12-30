@@ -76,16 +76,62 @@ object ImageUtils {
     }
 
     /** 保存小尺寸缩略图到目标目录，返回文件路径；用于历史记录展示（可选步骤，失败返回 null） */
-    /** 保存缩略图到目标目录（512px，编辑页可直接展示），返回文件路径；失败返回 null */
-    fun saveThumbnail(source: File, targetDir: File, id: String, size: Int = 512): String? {
+    /** 保存缩略图到目标目录（1024px，编辑页与放大预览都清晰），返回文件路径；失败返回 null */
+    fun saveThumbnail(source: File, targetDir: File, id: String, size: Int = 1024): String? {
         val bitmap = decodeScaled(source, size) ?: return null
         return runCatching {
             targetDir.mkdirs()
             val f = File(targetDir, "$id.jpg")
-            f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             bitmap.recycle()
             f.absolutePath
         }.getOrNull()
+    }
+
+    /** 原始图片直传信息：不做任何压缩，仅探测 MIME 与尺寸 */
+    data class RawImage(val mime: String, val base64: String, val kb: Int, val width: Int, val height: Int)
+
+    /**
+     * 读取本地图片原样编码为 base64（不缩放、不重编码、不降质量），供 AI 视觉接口使用。
+     * 仅做魔数探测 MIME 与读取尺寸（inJustDecodeBounds），像素数据一字节不动。
+     * 失败抛异常并带原因。
+     */
+    fun loadBase64Raw(file: File): RawImage {
+        if (!file.exists() || file.length() <= 0L) {
+            throw IllegalStateException("分享的图片内容为空")
+        }
+        val bytes = file.readBytes()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching {
+            FileInputStream(file).use { BitmapFactory.decodeStream(it, null, bounds) }
+        }
+        val kb = (bytes.size / 1024).coerceAtLeast(1)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            // 平台解不了的格式（如部分 HEIC）也照样直传，尺寸记 0
+            return RawImage(detectImageMime(bytes), Base64.encodeToString(bytes, Base64.NO_WRAP), kb, 0, 0)
+        }
+        return RawImage(
+            mime = detectImageMime(bytes),
+            base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+            kb = kb,
+            width = bounds.outWidth,
+            height = bounds.outHeight,
+        )
+    }
+
+    /** 魔数探测图片 MIME：PNG / JPEG / WebP / HEIC，其余按 JPEG 处理 */
+    private fun detectImageMime(bytes: ByteArray): String = when {
+        bytes.size > 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte() -> "image/png"
+        bytes.size > 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() &&
+            bytes[2] == 0xFF.toByte() -> "image/jpeg"
+        bytes.size > 12 && bytes[0] == 0x52.toByte() && bytes[1] == 0x49.toByte() &&
+            bytes[2] == 0x46.toByte() && bytes[3] == 0x46.toByte() &&
+            bytes[8] == 0x57.toByte() && bytes[9] == 0x45.toByte() &&
+            bytes[10] == 0x42.toByte() && bytes[11] == 0x50.toByte() -> "image/webp"
+        bytes.size > 12 && bytes[4] == 0x66.toByte() && bytes[5] == 0x74.toByte() &&
+            bytes[6] == 0x79.toByte() && bytes[7] == 0x70.toByte() -> "image/heic"
+        else -> "image/jpeg"
     }
 
     /** 清理超过 24 小时的分享缓存 */

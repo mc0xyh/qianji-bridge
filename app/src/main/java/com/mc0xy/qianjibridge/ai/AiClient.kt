@@ -113,6 +113,7 @@ object AiClient {
         imageBase64: String,
         systemPrompt: String?,
         reasoningEffort: String?,
+        imageMime: String = "image/jpeg",
     ): JsonObject = buildJsonObject {
         put("model", model)
         // 推理模型（reasoning_effort 非空）通常不接受自定义 temperature，避免 400
@@ -136,7 +137,7 @@ object AiClient {
                     add(buildJsonObject {
                         put("type", "image_url")
                         put("image_url", buildJsonObject {
-                            put("url", "data:image/jpeg;base64,$imageBase64")
+                            put("url", "data:$imageMime;base64,$imageBase64")
                         })
                     })
                 })
@@ -153,10 +154,11 @@ object AiClient {
         systemPrompt: String? = null,
         reasoningEffort: String? = null,
         imageKb: Int = 0,
+        imageMime: String = "image/jpeg",
     ): Result<AiAnalysis> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val payload = buildVisionPayload(model, imageBase64, systemPrompt, reasoningEffort)
+                val payload = buildVisionPayload(model, imageBase64, systemPrompt, reasoningEffort, imageMime)
 
                 val request = Request.Builder()
                     .url(normalizeBaseUrl(baseUrl) + "/chat/completions")

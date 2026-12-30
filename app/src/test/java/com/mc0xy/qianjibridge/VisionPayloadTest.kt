@@ -63,4 +63,13 @@ class VisionPayloadTest {
         val systemContent = ((messages[0] as JsonObject)["content"] as JsonPrimitive).content
         assertEquals("自定义提示词", systemContent)
     }
+
+    @Test
+    fun `payload uses provided image mime`() {
+        val payload = AiClient.buildVisionPayload("m", "AAA", null, null, imageMime = "image/png")
+        val content = userContent(payload)
+        val imagePart = content[1] as JsonObject
+        val url = ((imagePart["image_url"] as JsonObject)["url"] as JsonPrimitive).content
+        assertEquals("data:image/png;base64,AAA", url)
+    }
 }

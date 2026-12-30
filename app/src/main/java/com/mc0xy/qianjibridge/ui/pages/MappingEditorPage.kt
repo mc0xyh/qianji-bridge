@@ -1,6 +1,7 @@
 package com.mc0xy.qianjibridge.ui.pages
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -68,75 +69,84 @@ fun NameListEditorPage(
             )
         },
     ) { padding ->
-        // 额外下移避开顶栏渐进模糊带（band 为悬浮延伸，不计入 Scaffold padding）
-        Column(
+        // 整页单个滚动容器：说明、添加卡、清单都在同一 LazyColumn 里，键盘弹出/长清单统一滚动
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
                 .background(MiuixTheme.colorScheme.surface)
-                .imePadding()
-                .padding(top = padding.calculateTopPadding() + 28.dp),
+                .imePadding(),
+            contentPadding = PaddingValues(
+                start = 12.dp, end = 12.dp,
+                top = padding.calculateTopPadding() + 28.dp,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = hint,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-            SectionTitle(text = "添加")
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
-                GlassTextField(
-                    state = inputState,
-                    label = "名称（需与钱迹中完全一致）",
-                    useLabelAsPlaceholder = true,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                )
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-                    Button(
-                        onClick = {
-                            val name = inputState.text.toString().trim()
-                            if (name.isNotEmpty() && items.none { it == name }) {
-                                onChange(items + name)
-                                inputState.edit { replace(0, length, "") }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("添加") }
-                    Spacer(Modifier.padding(4.dp))
-                    Button(
-                        onClick = { showBulkImport = true },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("批量导入") }
-                }
+            item(key = "hint") {
                 Text(
-                    text = "「添加」逐个录入；「批量导入」粘贴整段文本，按换行/逗号/顿号自动拆分成多个名称，已有名称自动跳过。",
-                    style = MiuixTheme.textStyles.footnote2,
+                    text = hint,
+                    style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
-
-            SectionTitle(text = "已保存（${items.size}）")
-            LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
-            ) {
+            item(key = "addTitle") { SectionTitle(text = "添加") }
+            item(key = "addCard") {
+                Card {
+                    GlassTextField(
+                        state = inputState,
+                        label = "名称（需与钱迹中完全一致）",
+                        useLabelAsPlaceholder = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                    )
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                        Button(
+                            onClick = {
+                                val name = inputState.text.toString().trim()
+                                if (name.isNotEmpty() && items.none { it == name }) {
+                                    onChange(items + name)
+                                    inputState.edit { replace(0, length, "") }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) { Text("添加") }
+                        Spacer(Modifier.padding(4.dp))
+                        Button(
+                            onClick = { showBulkImport = true },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("批量导入") }
+                    }
+                    Text(
+                        text = "「添加」逐个录入；「批量导入」粘贴整段文本，按换行/逗号/顿号自动拆分成多个名称，已有名称自动跳过。",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    )
+                }
+            }
+            item(key = "savedTitle") { SectionTitle(text = "已保存（${items.size}）") }
+            if (items.isEmpty()) {
+                item(key = "empty") {
+                    Card {
+                        Text(
+                            text = "还没有添加任何名称",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                }
+            } else {
                 item(key = "listCard") {
                     Card(modifier = Modifier.animateItem()) {
-                        if (items.isEmpty()) {
-                            Text(
-                                text = "还没有添加任何名称",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                        items.forEachIndexed { index, name ->
+                        items.forEach { name ->
                             BasicComponent(
                                 title = name,
                                 endActions = {
@@ -146,21 +156,22 @@ fun NameListEditorPage(
                         }
                     }
                 }
-                item(key = "bottomSpacer") { Spacer(Modifier.padding(12.dp)) }
             }
+            item(key = "bottomSpacer") { Spacer(Modifier.padding(12.dp)) }
         }
 
-    BulkImportDialog(
-        title = "批量导入",
-        hint = "每行一个名称，也支持用逗号、顿号分隔；已存在的名称会自动跳过。",
-        show = showBulkImport,
-        backdrop = backdrop,
-        onDismiss = { showBulkImport = false },
-        onConfirm = { names ->
-            val next = (items + names).distinct()
-            onChange(next)
-        },
-    )
+        // 弹层必须位于 Scaffold 内容树内（MiuixPopupHost 挂载）
+        BulkImportDialog(
+            title = "批量导入",
+            hint = "每行一个名称，也支持用逗号、顿号分隔；已存在的名称会自动跳过。",
+            show = showBulkImport,
+            backdrop = backdrop,
+            onDismiss = { showBulkImport = false },
+            onConfirm = { names ->
+                val next = (items + names).distinct()
+                onChange(next)
+            },
+        )
     }
 }
 

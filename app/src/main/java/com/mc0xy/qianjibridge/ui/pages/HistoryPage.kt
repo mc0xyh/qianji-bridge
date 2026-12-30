@@ -35,6 +35,7 @@ import com.mc0xy.qianjibridge.data.HistoryStore
 import com.mc0xy.qianjibridge.data.RecordStatus
 import com.mc0xy.qianjibridge.qianji.Bill
 import com.mc0xy.qianjibridge.qianji.displayCatename
+import com.mc0xy.qianjibridge.ui.sharedThumb
 import com.mc0xy.qianjibridge.ui.theme.AppColors
 import java.io.File
 import java.text.SimpleDateFormat
@@ -138,6 +139,7 @@ private fun HistoryCard(record: HistoryRecord, onClick: () -> Unit, modifier: Mo
                 model = record.thumbPath?.let { File(it) },
                 contentDescription = null,
                 modifier = Modifier
+                    .sharedThumb("thumb-${record.id}")
                     .size(40.dp)
                     .clip(RoundedCornerShape(8.dp)),
                 contentScale = ContentScale.Crop,

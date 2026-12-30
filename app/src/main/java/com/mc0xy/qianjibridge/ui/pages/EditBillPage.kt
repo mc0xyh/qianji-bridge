@@ -46,6 +46,7 @@ import com.mc0xy.qianjibridge.data.SettingsStore
 import com.mc0xy.qianjibridge.qianji.Bill
 import com.mc0xy.qianjibridge.qianji.QianjiDeeplink
 import com.mc0xy.qianjibridge.ui.components.BackButton
+import com.mc0xy.qianjibridge.ui.sharedThumb
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -183,7 +184,11 @@ fun EditBillPage(
             // 账单截图（识别类记录），点击放大查看
             existingRecord?.thumbPath?.takeIf { it.isNotBlank() }?.let { path ->
                 item(key = "screenshot") {
-                    ScreenshotCard(path = path, onPreview = { showImagePreview = true })
+                    ScreenshotCard(
+                        path = path,
+                        sharedKey = "thumb-$recordId",
+                        onPreview = { showImagePreview = true },
+                    )
                 }
             }
             // 金额 + 类型（官方 GlassTextField 形态：玻璃输入框 + 玻璃分段选择）
@@ -489,16 +494,17 @@ private fun Field(
     }
 }
 
-/** 账单截图卡片：完整展示缩略图（Fit 不裁切），点击放大预览 */
+/** 账单截图卡片：完整展示截图（Fit 不裁切），与历史缩略图共享元素衔接，点击放大预览 */
 @Composable
-private fun ScreenshotCard(path: String, onPreview: () -> Unit) {
+private fun ScreenshotCard(path: String, sharedKey: String, onPreview: () -> Unit) {
     GlassCard(insideMargin = PaddingValues(8.dp), modifier = Modifier.fillMaxWidth()) {
         AsyncImage(
             model = java.io.File(path),
             contentDescription = "账单截图，点击放大",
             modifier = Modifier
+                .sharedThumb(sharedKey)
                 .fillMaxWidth()
-                .heightIn(max = 260.dp)
+                .heightIn(max = 300.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onPreview),
             contentScale = ContentScale.Fit,

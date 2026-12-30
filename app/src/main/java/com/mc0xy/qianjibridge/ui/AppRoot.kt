@@ -1,7 +1,13 @@
+@file:OptIn(ExperimentalSharedTransitionApi::class)
+
 package com.mc0xy.qianjibridge.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -16,11 +22,15 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mc0xy.qianjibridge.ui.pages.AccountMappingPage
@@ -41,6 +51,20 @@ import top.yukonga.miuix.kmp.icon.symbol.Recent
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** 跨页面共享元素作用域（历史缩略图 ↔ 编辑页截图无缝过渡） */
+val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
+val LocalNavAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
+
+/** 共享元素修饰：两端使用相同 key（thumb-<recordId>）即建立无缝衔接动画 */
+@Composable
+fun Modifier.sharedThumb(key: String): Modifier {
+    val sts = LocalSharedTransitionScope.current ?: return this
+    val avs = LocalNavAnimatedVisibilityScope.current ?: return this
+    return with(sts) {
+        this@sharedThumb.sharedElement(rememberSharedContentState(key), avs)
+    }
+}
+
 sealed interface Screen {
     data object Main : Screen
     data object Mapping : Screen
@@ -57,30 +81,44 @@ fun AppRoot(startEditRecordId: String?) {
     }
     val pop: () -> Unit = { screen = Screen.Main }
 
+    // 通知/后台服务唤起新意图时路由到对应编辑页（MainActivity onNewIntent 更新入参）
+    LaunchedEffect(startEditRecordId) {
+        if (!startEditRecordId.isNullOrEmpty() && screen != Screen.Edit(startEditRecordId)) {
+            screen = Screen.Edit(startEditRecordId)
+        }
+    }
+
     BackHandler(enabled = screen != Screen.Main) { screen = Screen.Main }
 
-    AnimatedContent(
-        targetState = screen,
-        transitionSpec = {
-            if (targetState == Screen.Main) {
-                (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith
-                    (slideOutHorizontally { it / 4 } + fadeOut())
-            } else {
-                (slideInHorizontally { it / 4 } + fadeIn()) togetherWith
-                    (slideOutHorizontally { -it / 4 } + fadeOut())
+    SharedTransitionLayout {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                if (targetState == Screen.Main) {
+                    (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith
+                        (slideOutHorizontally { it / 4 } + fadeOut())
+                } else {
+                    (slideInHorizontally { it / 4 } + fadeIn()) togetherWith
+                        (slideOutHorizontally { -it / 4 } + fadeOut())
+                }
+            },
+            label = "screenTransition",
+        ) { s ->
+            CompositionLocalProvider(
+                LocalSharedTransitionScope provides this@SharedTransitionLayout,
+                LocalNavAnimatedVisibilityScope provides this@AnimatedContent,
+            ) {
+                when (s) {
+                    Screen.Main -> MainScreen(
+                        onEditHistory = { screen = Screen.Edit(it.id) },
+                        onNewEdit = { screen = Screen.Edit("") },
+                        onNavigate = { screen = it },
+                    )
+                    is Screen.Edit -> EditBillPage(recordId = s.recordId, onBack = pop)
+                    Screen.Mapping -> CategoryMappingPage(onBack = pop)
+                    Screen.Accounts -> AccountMappingPage(onBack = pop)
+                }
             }
-        },
-        label = "screenTransition",
-    ) { s ->
-        when (s) {
-            Screen.Main -> MainScreen(
-                onEditHistory = { screen = Screen.Edit(it.id) },
-                onNewEdit = { screen = Screen.Edit("") },
-                onNavigate = { screen = it },
-            )
-            is Screen.Edit -> EditBillPage(recordId = s.recordId, onBack = pop)
-            Screen.Mapping -> CategoryMappingPage(onBack = pop)
-            Screen.Accounts -> AccountMappingPage(onBack = pop)
         }
     }
 }
