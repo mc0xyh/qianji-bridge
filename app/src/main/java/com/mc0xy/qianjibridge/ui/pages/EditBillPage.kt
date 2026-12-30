@@ -2,6 +2,7 @@ package com.mc0xy.qianjibridge.ui.pages
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -77,8 +78,9 @@ private fun TextFieldState.initWith(text: String) {
 
 /**
  * 编辑账单页（全屏，不透明页面）。
- * 按 miuix 规范：不透明页面的表单用普通 TextField + SmallTitle/Card 分组（官方 SettingsPage 形态）；
- * GlassTextField 仅用于 GlassDialog/GlassBottomSheet 等半透明玻璃表面。
+ * 按 miuix 规范：不透明页面的表单用普通 TextField 裸排（官方 TextFieldDemo 形态，SmallTitle 分组），
+ * 避免输入药丸嵌进 Card 造成盒中盒/圆角混杂——所有容器单层化，圆角统一 16dp 默认。
+ * GlassTextField 仅用于 GlassDialog/GlassBottomSheet 等半透明玻璃表面；
  * Glass 只出现在 chrome：顶栏（GlassTopAppBar 渐进模糊）与弹层（玻璃对话框）。
  * @param recordId null 或空串=新建；非空=编辑对应历史记录
  */
@@ -131,7 +133,8 @@ fun EditBillPage(
         moneyState.initWith(bill.money)
         timeState.initWith(bill.time.orEmpty())
         remarkState.initWith(bill.remark.orEmpty())
-        cateState.initWith(bill.catename.orEmpty())
+        // 展示层美化：/::/ 转「 · 」，提交时换回
+        cateState.initWith(bill.catename.orEmpty().replace("/::/", " · "))
         bookState.initWith(bill.bookname ?: settings.defaultBook)
         accountState.initWith(bill.accountname ?: settings.defaultAccount)
         account2State.initWith(bill.accountname2.orEmpty())
@@ -191,91 +194,71 @@ fun EditBillPage(
                 }
             }
 
-            // 金额 + 类型（同一张卡，主字段前置）
-            item(key = "moneyCard") {
-                Card {
-                    Column(Modifier.padding(4.dp)) {
-                        TextField(
-                            state = moneyState,
-                            label = "金额",
-                            useLabelAsPlaceholder = true,
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            textStyle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Medium),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                        )
-                        TabRow(
-                            tabs = Bill.TAB_NAMES,
-                            selectedTabIndex = typeIndex,
-                            onTabSelected = { typeIndex = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                        )
-                    }
-                }
+            // 金额 + 类型（官方 TextFieldDemo 形态：字段裸排，不嵌卡片）
+            item(key = "money") {
+                TextField(
+                    state = moneyState,
+                    label = "金额",
+                    useLabelAsPlaceholder = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    textStyle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Medium),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item(key = "type") {
+                TabRow(
+                    tabs = Bill.TAB_NAMES,
+                    selectedTabIndex = typeIndex,
+                    onTabSelected = { typeIndex = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             item(key = "detailTitle") { SectionTitleCompat("明细") }
-            item(key = "detailCard") {
-                Card {
-                    Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Field(state = timeState, label = "时间")
-                        Field(state = remarkState, label = "备注")
-                        Field(state = cateState, label = "分类")
-                        if (recognizeCoupon) {
-                            Field(state = couponState, label = "优惠券金额", keyboardType = KeyboardType.Decimal)
-                        }
-                        Field(state = bookState, label = "账本")
+            item(key = "detailFields") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Field(state = timeState, label = "时间")
+                    Field(state = remarkState, label = "备注")
+                    Field(state = cateState, label = "分类")
+                    if (recognizeCoupon) {
+                        Field(state = couponState, label = "优惠券金额", keyboardType = KeyboardType.Decimal)
                     }
-                    Text(
-                        text = "时间留空取当前时间 · 分类一二级用 三餐/::/午餐 分隔 · 优惠券为红包/满减抵扣额（已含在金额内）",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                    )
+                    Field(state = bookState, label = "账本")
                 }
+                Text(
+                    text = "时间留空取当前时间 · 分类一二级用「 · 」分隔（如 三餐 · 午餐）· 优惠券为红包/满减抵扣额（已含在金额内）",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
 
             if (Bill.needsSecondAccount(currentType)) {
                 item(key = "transferTitle") { SectionTitleCompat("转账信息") }
-                item(key = "transferCard") {
-                    Card {
-                        Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Field(state = accountState, label = "转出账户")
-                            Field(state = account2State, label = "转入账户")
-                            Field(state = feeState, label = "手续费", keyboardType = KeyboardType.Decimal)
-                        }
+                item(key = "transferFields") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Field(state = accountState, label = "转出账户")
+                        Field(state = account2State, label = "转入账户")
+                        Field(state = feeState, label = "手续费", keyboardType = KeyboardType.Decimal)
                     }
                 }
             } else {
                 item(key = "accountTitle") { SectionTitleCompat("资产") }
-                item(key = "accountCard") {
-                    Card {
-                        Field(state = accountState, label = "资产账户", modifier = Modifier.padding(4.dp))
-                    }
+                item(key = "accountField") {
+                    Field(state = accountState, label = "资产账户")
                 }
             }
 
             item(key = "tagsTitle") { SectionTitleCompat("标签") }
-            item(key = "tagsCard") {
-                Card {
-                    Field(
-                        state = tagsState,
-                        label = "标签",
-                        modifier = Modifier.padding(4.dp),
-                    )
+            item(key = "tagsField") {
+                Column {
+                    Field(state = tagsState, label = "标签")
                     Text(
                         text = "逗号分隔；标签需已存在于钱迹，否则记账会被拒绝",
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }
@@ -284,8 +267,8 @@ fun EditBillPage(
             if (rawResponse.isNotBlank()) {
                 item(key = "aiTitle") { SectionTitleCompat("AI 返回详情") }
                 item(key = "aiCard") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(4.dp)) {
+                    Card {
+                        Column(Modifier.padding(12.dp)) {
                             if (imageSuspect) {
                                 Text(
                                     text = "⚠️ 图片疑似未被模型接收，以下返回为编造内容，请更换支持视觉的模型后重新识别",
@@ -306,20 +289,33 @@ fun EditBillPage(
                             TextButton(
                                 text = if (showRaw) "收起原始返回" else "查看原始返回",
                                 onClick = { showRaw = !showRaw },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp),
                                 colors = ButtonDefaults.textButtonColors(
                                     color = Color.Transparent,
                                     textColor = MiuixTheme.colorScheme.primary,
                                 ),
                             )
                             if (showRaw) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = rawResponse,
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                Spacer(Modifier.height(8.dp))
+                                // 原始返回收纳进内嵌块：与卡内说明分层，长文限高滚动
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MiuixTheme.colorScheme.surfaceVariant)
+                                        .padding(10.dp)
+                                        .heightIn(max = 220.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    Text(
+                                        text = rawResponse,
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
                     }
